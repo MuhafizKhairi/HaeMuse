@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+<title>HaeMuse</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div id="app">
+  <!-- ============ SIDEBAR ============ -->
+  <aside id="sidebar">
+    <div class="brand">
+      <div class="brand-logo">H</div>
+      <div class="brand-text">
+        <div class="brand-name">HaeMuse</div>
+        <div class="brand-sub" id="brand-sub">Belum ada akun</div>
+      </div>
+    </div>
+
+    <div class="search-wrap">
+      <span class="search-icon">⌕</span>
+      <input id="search" type="text" placeholder="Cari akun…" autocomplete="off" />
+    </div>
+
+    <div id="account-list" class="account-list"></div>
+
+    <div class="sidebar-footer">
+      <button id="btn-add" class="btn btn-primary btn-block">＋ Tambah Akun</button>
+      <div class="hint">⌘N tambah akun · ⌘B broadcast · ⌘1–9 pindah akun</div>
+    </div>
+  </aside>
+
+  <!-- ============ MAIN ============ -->
+  <main id="main">
+    <header id="topbar">
+      <div class="topbar-title">
+        <span id="active-name">Pilih akun di sebelah kiri</span>
+        <span id="active-status" class="status-pill hidden"></span>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-home" class="btn btn-ghost" title="Kembali ke beranda muse.ai">⌂ Beranda</button>
+        <button id="btn-reload" class="btn btn-ghost" title="Muat ulang slot ini">↻ Muat Ulang</button>
+        <button id="btn-sleep" class="btn btn-ghost" title="Tutup slot ini dari memori (login tetap tersimpan)">☾ Tidurkan</button>
+        <button id="btn-broadcast" class="btn btn-accent">📣 Broadcast</button>
+      </div>
+    </header>
+
+    <!-- Empty / onboarding state (shown when no slot is open) -->
+    <section id="empty-state">
+      <div class="empty-card">
+        <div class="empty-logo">H</div>
+        <h1>Semua akun Muse kamu, satu jendela.</h1>
+        <p class="empty-lead">Tiap akun punya slot sendiri-sendiri — login-nya terpisah, tidak akan tercampur.</p>
+        <ol class="steps">
+          <li><span class="step-num">1</span><div><strong>Tambah akun</strong><br/>Klik tombol <em>＋ Tambah Akun</em>, kasih nama bebas (mis. “AXIOM”, “AUREL”).</div></li>
+          <li><span class="step-num">2</span><div><strong>Login sekali per akun</strong><br/>Klik akunnya, login muse.ai seperti biasa. Sesi tersimpan otomatis.</div></li>
+          <li><span class="step-num">3</span><div><strong>Broadcast sekali, semua terima</strong><br/>Tulis satu pesan, centang akun tujuan, kirim. Beres.</div></li>
+        </ol>
+        <button id="btn-add-empty" class="btn btn-primary btn-lg">＋ Tambah Akun Pertamaku</button>
+        <p class="empty-note">Slot yang tidak dibuka tidak makan RAM. Pakai tombol ☾ Tidurkan untuk menutup slot yang sedang tidak dipakai — login tetap aman.</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ============ MODAL: TAMBAH / EDIT AKUN ============ -->
+<div id="modal-account" class="modal-backdrop hidden">
+  <div class="modal">
+    <h2 id="modal-account-title">Tambah Akun</h2>
+    <label class="field">
+      <span>Nama akun</span>
+      <input id="field-name" type="text" placeholder="mis. AXIOM, AUREL, Cadangan 1…" />
+    </label>
+    <label class="field">
+      <span>Proxy <small>(opsional — kosongkan kalau tidak pakai)</small></span>
+      <input id="field-proxy" type="text" placeholder="mis. socks5://127.0.0.1:1080" />
+    </label>
+    <div class="modal-actions">
+      <button id="btn-account-cancel" class="btn btn-ghost">Batal</button>
+      <button id="btn-account-save" class="btn btn-primary">Simpan</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MODAL: BROADCAST ============ -->
+<div id="modal-broadcast" class="modal-backdrop hidden">
+  <div class="modal modal-wide">
+    <h2>📣 Broadcast ke Banyak Akun</h2>
+    <p class="modal-lead">Satu pesan dikirim ke semua akun yang dicentang. Akun yang sedang tidur akan dibangunkan sebentar, lalu ditidurkan lagi.</p>
+    <label class="field">
+      <span>Isi pesan</span>
+      <textarea id="field-broadcast-msg" rows="4" placeholder="Tulis perintah / pesan untuk semua Muse…"></textarea>
+    </label>
+    <div class="bc-head">
+      <span>Kirim ke:</span>
+      <span class="bc-head-actions">
+        <button id="btn-bc-all" class="link-btn">Centang semua</button>
+        <button id="btn-bc-none" class="link-btn">Kosongkan</button>
+      </span>
+    </div>
+    <div id="bc-list" class="bc-list"></div>
+    <div id="bc-results" class="bc-results hidden"></div>
+    <div class="modal-actions">
+      <button id="btn-bc-cancel" class="btn btn-ghost">Tutup</button>
+      <button id="btn-bc-send" class="btn btn-accent">Kirim Broadcast</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MODAL: KONFIRMASI HAPUS ============ -->
+<div id="modal-delete" class="modal-backdrop hidden">
+  <div class="modal">
+    <h2>Hapus akun ini?</h2>
+    <p class="modal-lead" id="delete-lead"></p>
+    <label class="check-row">
+      <input id="field-clear-session" type="checkbox" checked />
+      <span>Sekalian hapus sesi login akun ini dari komputer</span>
+    </label>
+    <div class="modal-actions">
+      <button id="btn-delete-cancel" class="btn btn-ghost">Batal</button>
+      <button id="btn-delete-confirm" class="btn btn-danger">Ya, Hapus</button>
+    </div>
+  </div>
+</div>
+
+<div id="toasts"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
