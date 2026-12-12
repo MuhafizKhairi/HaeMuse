@@ -1,1 +1,9 @@
-{"author":"Hafiz","build":{"appId":"com.hae.haemuse","files":["main.js","preload.js","renderer/**","package.json"],"mac":{"category":"public.app-category.productivity","icon":"build/icon.png","identity":null,"target":[{"arch":["arm64"],"target":"zip"}]},"productName":"HaeMuse"},"description":"Kelola banyak akun Muse dalam satu aplikasi desktop — slot terisolasi per akun, broadcast sekali klik.","license":"MIT","main":"main.js","name":"haemuse","productName":"HaeMuse","scripts":{"check":"node --check main.js && node --check preload.js && node --check renderer/app.js","dist:mac":"electron-builder --mac zip --arm64","start":"electron ."},"version":"0.1.0","devDependencies":{"electron":"^45.7.0","electron-builder":"^26.18.0"}}
+{
+  "author": "Muhafiz Khairi",
+  "description": "Kelola banyak akun Muse dalam satu aplikasi desktop — slot terisolasi per akun, broadcast, Chat Utama, sistem tema + pengaturan.",
+  "license": "MIT",
+  "main": "main.js",
+  "name": "haemuse",
+  "productName": "HaeMuse",
+  "version": "0.3.3"
+}
