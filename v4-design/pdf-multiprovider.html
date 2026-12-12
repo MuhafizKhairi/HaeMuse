@@ -1,0 +1,143 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><style>
+@page{size:1280px 820px;margin:0}
+*{box-sizing:border-box;margin:0;font-family:"Segoe UI",system-ui,sans-serif;color:#1d1d1f}
+.page{width:1280px;height:820px;page-break-after:always;position:relative;overflow:hidden;background:#f6f1e7;background-image:radial-gradient(rgba(29,29,31,.13) 1.2px,transparent 1.3px);background-size:14px 14px;padding:44px 52px}
+.eyebrow{font-size:12px;font-weight:900;letter-spacing:.22em;text-transform:uppercase;background:#1d1d1f;color:#f6f1e7;display:inline-block;padding:5px 12px;transform:rotate(-1deg)}
+h1{font-size:56px;font-weight:900;line-height:1.02;letter-spacing:-.02em;margin:18px 0 12px}
+h2{font-size:36px;font-weight:900;letter-spacing:-.015em;margin:14px 0 16px}
+p,li{font-size:16.5px;font-weight:600;line-height:1.55}
+.lead{font-size:20px;font-weight:700;max-width:860px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:8px}
+.card{background:#fffdf7;border:2.5px solid #1d1d1f;border-radius:15px;box-shadow:5px 5px 0 #1d1d1f;padding:18px 20px}
+.card h3{font-size:19px;font-weight:900;margin-bottom:7px}
+.card p,.card li{font-size:14.5px}
+.tag{font-family:ui-monospace,Menlo,monospace;font-size:10px;font-weight:900;letter-spacing:.1em;border:2px solid #1d1d1f;border-radius:5px;padding:1px 6px;vertical-align:3px}
+.tag.api{background:#ffd93d}
+.verdict{display:inline-block;font-weight:900;border:2.5px solid #1d1d1f;border-radius:99px;padding:3px 14px;margin-bottom:10px;box-shadow:3px 3px 0 #1d1d1f}
+.ok{background:#2a9d8f;color:#fff}.mid{background:#f4a259}.hard{background:#e4572e;color:#fff}
+table{width:100%;border-collapse:collapse;background:#fffdf7;border:2.5px solid #1d1d1f;border-radius:14px;overflow:hidden;box-shadow:5px 5px 0 #1d1d1f}
+th,td{border-bottom:2px solid #1d1d1f;padding:11px 15px;text-align:left;font-size:14.5px;font-weight:600;vertical-align:top}
+th{background:#1d1d1f;color:#f6f1e7;font-weight:900}
+tr:last-child td{border-bottom:0}
+.shot{width:100%;border:3px solid #1d1d1f;border-radius:16px;box-shadow:7px 7px 0 #1d1d1f}
+.cap{font-size:13.5px;font-weight:800;opacity:.7;margin-top:10px}
+ul{padding-left:20px}li{margin:5px 0}
+.big{font-family:ui-monospace,Menlo,monospace;font-size:64px;font-weight:900}
+.foot{position:absolute;bottom:26px;left:52px;right:52px;display:flex;justify-content:space-between;font-size:12px;font-weight:900;letter-spacing:.14em;text-transform:uppercase;opacity:.55}
+</style></head><body>
+
+<div class="page">
+ <span class="eyebrow">HaeMuse v0.4.0 · Eksplorasi Fitur</span>
+ <h1>Banyak akun,<br>satu ruang.</h1>
+ <p class="lead">Colok API sendiri, login Gemini / ChatGPT / Claude Web, semua berjejer di sidebar yang sama dengan akun Muse — urutan bisa ditarik bebas, dan Chat Utama bisa mention semuanya sekaligus.</p>
+ <div class="grid" style="margin-top:26px">
+  <div class="card"><h3>Verdict singkat</h3><p><b>Bisa, dan nggak ngelunjak.</b> API sendiri paling gampang &amp; paling stabil. Akun web provider lain bisa, tapi tiap provider punya tingkat rewel sendiri-sendiri. Yang paling perlu dipikir bukan sidebar-nya — tapi Chat Utama-nya.</p></div>
+  <div class="card"><h3>Yang kamu pegang sekarang</h3><p>PDF ini + <b>prototipe HTML interaktif</b> (tarik akun, mention @, tambah akun) buat kamu coba dan setujui dulu. <b>Belum diimplementasikan</b> ke aplikasi.</p></div>
+ </div>
+ <div class="foot"><span>Dibuat oleh Muhafiz Khairi</span><span>12 Des 2026</span></div>
+</div>
+
+<div class="page">
+ <span class="eyebrow">Konsep</span><h2>Satu model akun, dua jenis mesin</h2>
+ <div class="grid">
+  <div class="card"><span class="verdict ok">AKUN WEB</span><h3>Slot login terisolasi</h3>
+   <p>Kayak akun Muse sekarang, tapi providernya bisa beda: Muse, Gemini, ChatGPT, Claude. Tiap akun = partisi browser sendiri, login sendiri, sesi nggak campur.</p>
+   <ul><li>Kirim/baca balasan lewat halaman web-nya</li><li>Kuota sering nggak kebaca dari luar</li><li>Sesi bisa kedaluwarsa → status “perlu login”</li></ul></div>
+  <div class="card"><span class="verdict ok">AKUN API <span class="tag api">API</span></span><h3>Colok key sendiri</h3>
+   <p>Base URL + API key + nama model (OpenAI-compatible: OpenAI, OpenRouter, bansos, Ollama lokal, dll). Nggak ada slot, nggak ada halaman.</p>
+   <ul><li>Balasan streaming token demi token</li><li>Biaya per token kelihatan persis</li><li>Pilih model per akun, bisa ganti kapan aja</li></ul></div>
+ </div>
+ <div class="card" style="margin-top:18px"><h3>Sidebar: bebas campur, bebas urut</h3>
+ <p>Semua akun satu daftar, <b>nggak dikelompokkan per provider</b> — kamu urutkan pakai drag sesuai yang lagi sering dipakai. Pembeda cukup tag kecil <span class="tag">WEB</span> / <span class="tag api">API</span> + nama provider di baris kedua. Warna aksen disimpan buat status (bekerja / peringatan / error), bukan buat kategori — biar nggak jadi pelangi.</p></div>
+ <div class="foot"><span>Konsep</span><span>2</span></div>
+</div>
+
+<div class="page">
+ <span class="eyebrow">Kelayakan per provider</span><h2>Siapa gampang, siapa rewel</h2>
+ <table>
+  <tr><th style="width:20%">Jenis akun</th><th style="width:16%">Verdict</th><th>Catatan jujur</th></tr>
+  <tr><td><b>API sendiri</b></td><td><span class="verdict ok">GAMPANG</span></td><td>Standar OpenAI-compatible, streaming, usage dilaporkan API. Risiko utama cuma keamanan key → simpan di Keychain macOS, jangan pernah tampil lagi setelah disimpan.</td></tr>
+  <tr><td><b>Claude Web</b></td><td><span class="verdict mid">BISA</span></td><td>Slot login biasa. Kirim/baca lewat halaman; selector harus dirawat tiap UI mereka berubah. Kuota mingguan kadang kebaca, kadang nggak.</td></tr>
+  <tr><td><b>Gemini Web</b></td><td><span class="verdict mid">BISA</span></td><td>Login Google di slot terisolasi umumnya jalan, tapi Google paling agresif soal deteksi browser tertanam — risiko diminta verifikasi ulang lebih tinggi.</td></tr>
+  <tr><td><b>ChatGPT Web</b></td><td><span class="verdict hard">REWEL</span></td><td>Paling ketat anti-otomasi (Cloudflare, deteksi). Slot buat baca manual oke; kirim otomatis dari Chat Utama rawan kena tantangan. Saranku: masuk belakangan, atau read-only dulu.</td></tr>
+  <tr><td><b>Drag urutan</b></td><td><span class="verdict ok">GAMPANG</span></td><td>Urutan disimpan lokal, berlaku buat sidebar + popup mention + broadcast.</td></tr>
+ </table>
+ <p style="margin-top:16px"><b>Soal aturan provider:</b> mengotomasi halaman web AI itu wilayah abu-abu ToS mereka. Buat pemakaian pribadi risikonya kecil tapi nyata (sesi dipaksa logout, verifikasi, paling parah akun dibatasi). Akun API nggak punya masalah ini — itu jalur resminya. Makanya urutan bangunnya API dulu.</p>
+ <div class="foot"><span>Kelayakan</span><span>3</span></div>
+</div>
+
+<div class="page">
+ <span class="eyebrow">Pertanyaan besarmu</span><h2>Chat Utama lintas provider, gimana?</h2>
+ <p class="lead" style="font-size:18px">Kuncinya: <b>slot balasan per akun</b>, muncul seketika pas kirim, urutannya dikunci sesuai urutan @mention — nggak pernah geser-geser pas yang lain selesai duluan.</p>
+ <div class="grid">
+  <div class="card"><h3>Akun API: streaming</h3><p>Teks muncul token demi token + kursor blok. Footer jalan: <span style="font-family:ui-monospace,Menlo,monospace">in 1.2k · out 480 · $0.004</span>. Di composer ada estimasi sebelum kirim: “2 akun API (~$0.006)”.</p></div>
+  <div class="card"><h3>Akun web: tahapan jujur</h3><p>Bukan spinner palsu, tapi checklist: <b>buka halaman → ngetik → nunggu balasan · 12 dtk</b> (biasanya 20–60 dtk). Kerjaan tak-terduga harus kelihatan jelas, bukan kelihatan cepat.</p></div>
+  <div class="card"><h3>Kontrol per slot</h3><p>Tombol <b>Stop</b> di tiap slot yang lagi jalan. <b>Coba lagi</b> per akun (nggak ada “coba semua” — bisa dobel bayar API). Ringkasan thread: “2 dari 3 selesai”.</p></div>
+  <div class="card"><h3>Konteks: siapa lihat apa</h3><p>Akun API lihat seluruh thread (murah, konteks gede). Akun web cuma mention + beberapa pesan terakhir (ditempel ke kotak chat orang). Tiap balasan ada catatan “dilihat: 3 pesan”. Header ruang ngingetin: <b>tiap akun terisolasi, ini transkrip, bukan ingatan bersama.</b></p></div>
+ </div>
+ <div class="foot"><span>Chat Utama</span><span>4</span></div>
+</div>
+
+<div class="page">
+ <span class="eyebrow">Prototipe</span><h2>Sidebar campuran + popup mention</h2>
+ <img class="shot" src="shots/2-mention.png">
+ <p class="cap">Akun Muse, API, Gemini, ChatGPT, Claude berjejer satu daftar. Popup @mention nampilin sisa kuota/token. Kuota web yang nggak kebaca tampil “?” — nggak pernah pura-pura 0% atau penuh.</p>
+ <div class="foot"><span>Prototipe</span><span>5</span></div>
+</div>
+
+<div class="page">
+ <span class="eyebrow">Prototipe</span><h2>Balasan: streaming vs bertahap</h2>
+ <img class="shot" src="shots/3-balasan.png">
+ <p class="cap">Slot balasan dikunci urutan mention. API streaming + biaya kelihatan, web jalan pakai checklist + timer. Dua-duanya bisa di-Stop.</p>
+ <div class="foot"><span>Prototipe</span><span>6</span></div>
+</div>
+
+<div class="page">
+ <span class="eyebrow">Prototipe</span><h2>Tambah akun: dua jalan besar</h2>
+ <div class="grid">
+  <div><img class="shot" src="shots/4-tambah.png"><p class="cap">Pilih dulu: lewat browser atau pakai API key.</p></div>
+  <div><img class="shot" src="shots/5-api.png"><p class="cap">Form API: preset base URL, key tersembunyi, tes koneksi dengan pesan error yang manusiawi (“URL-nya mungkin kurang /v1”).</p></div>
+ </div>
+ <div class="foot"><span>Prototipe</span><span>7</span></div>
+</div>
+
+<div class="page">
+ <span class="eyebrow">Kuota &amp; status</span><h2>Angka pahlawan yang jujur</h2>
+ <table>
+  <tr><th style="width:22%">Keadaan</th><th style="width:26%">Siapa</th><th>Tampilannya</th></tr>
+  <tr><td><b>Diketahui</b></td><td>Akun API</td><td>Token tersisa / biaya hari ini, persis dari laporan API.</td></tr>
+  <tr><td><b>Basi</b></td><td>Akun web, pernah kebaca</td><td>Persen terakhir agak pudar + “2j lalu”. Nggak pernah tampil seolah-olah segar.</td></tr>
+  <tr><td><b>Nggak diketahui</b></td><td>Akun web, belum pernah kebaca</td><td>“?” + aksi “Buka halaman”. Bukan 0%, bukan lingkaran penuh.</td></tr>
+ </table>
+ <div class="grid">
+  <div class="card"><h3>Auto approve</h3><p>Cuma buat akun web (API nggak punya tombol persetujuan). Kategori aman otomatis, pembayaran/hapus/password/OTP tetap manual — kayak rencana v0.4.0.</p></div>
+  <div class="card"><h3>Backup akun</h3><p>Konfigurasi API ikut ter-backup, tapi <b>key-nya terenkripsi / masuk Keychain</b> dan file backup jangan dibagikan. Opsi: backup tanpa key, isi ulang key di device baru.</p></div>
+ </div>
+ <div class="foot"><span>Kuota &amp; status</span><span>8</span></div>
+</div>
+
+<div class="page">
+ <span class="eyebrow">Rencana &amp; pertanyaan</span><h2>Urutan bangun yang kusarankan</h2>
+ <div class="grid">
+  <div class="card"><h3>Masuk v0.4.0 dulu</h3><ul>
+   <li>Model akun campuran + tag WEB/API + drag urutan</li>
+   <li>Akun API sendiri (form + tes koneksi + streaming + biaya)</li>
+   <li>Claude Web + Gemini Web sebagai slot</li>
+   <li>Chat Utama slot balasan + Stop per akun</li>
+   <li>Kuota tiga keadaan (diketahui/basi/?)</li></ul></div>
+  <div class="card"><h3>Nanti / hati-hati</h3><ul>
+   <li>ChatGPT Web kirim otomatis (rewel anti-otomasi)</li>
+   <li>Batas belanja API + peringatan 80%</li>
+   <li>Toggle konteks per akun</li>
+   <li>Broadcast ke banyak akun API (peringatan biaya dulu)</li></ul></div>
+ </div>
+ <div class="card" style="margin-top:18px"><h3>Pertanyaan buat kamu, Hafiz</h3><ul>
+  <li>ChatGPT Web tetap dimasukkan meski rewel, atau skip dulu?</li>
+  <li>Akun API: satu akun = satu model, atau satu akun bisa ganti-ganti model dari dropdown?</li>
+  <li>Biaya API ditampilkan dolar, rupiah, atau token aja?</li>
+  <li>Backup: key ikut (terenkripsi) atau tanpa key?</li>
+  <li>Nama fiturnya cukup “Akun Web / Akun API”, atau mau nama keren sendiri?</li></ul></div>
+ <div class="foot"><span>Dibuat oleh Muhafiz Khairi</span><span>9</span></div>
+</div>
+
+</body></html>

@@ -1,0 +1,32 @@
+You are an award-winning product design director. Design the complete UI for a desktop app. Output ONLY a design specification document in Markdown (no code, no implementation logic — purely visual/UX design).
+
+PRODUCT (generic): A desktop app for managing multiple AI chat accounts in one window. Left sidebar lists accounts (avatar photo, name, status). Main area shows either one account's chat, or a shared group chat where several AI accounts can be @mentioned and reply. A broadcast composer sends one message to selected accounts, choosing per account: active session, a new session, or a recent session. Users love animation and interactivity; every button press, panel open/close, and state change should feel alive and aesthetic, but never gimmicky. UI language: Indonesian labels.
+
+SCREENS TO DESIGN (describe layout, components, states, exact spacing/radius/shadow values, micro-interactions for each):
+1. Main window: sidebar (app logo+name, animated light/dark toggle, group chat entry, account search, account list with status "Sedang bekerja/Diam, terakhir aktif", quota mini-bar per account, user profile card, Add Account button, Settings button) + main chat area header (Home, Reload, Sleep, Broadcast buttons).
+2. Group chat ("Chat Utama"): recipient chips with checkmarks, message bubbles (user right, AI left with avatar+name+time), @mention autocomplete popup, typing indicator (3 bouncing dots), sending animation (paper plane + shimmer), composer with Send/Clear, per-account status line with elapsed seconds, error bubble style.
+3. Broadcast dialog: message textarea, per-account rows (avatar, name, session picker dropdown: Sesi aktif / + Sesi baru / recent sessions, reload sessions icon), progress stages per account (Memuat, Memilih sesi, Mengirim, Terkirim, Gagal), Send button, clear button.
+4. Quota dashboard: per-account cards (plan type, weekly quota bar with %, reset countdown, additional tokens), summary header, low-quota warning state.
+5. Account monitor: summary stats (sessions this week, logged in x/y, warm tabs, total opened), 7-day activity bar chart, per-account status rows with Edit/Reset buttons.
+6. Auto-approve settings: category toggles (Upload & link, Storage Drive, Kirim pesan) ON/OFF states, locked "always manual" rows (Pembayaran, Hapus data, Password, OTP) with lock icon and explanation.
+7. Backup / export-import accounts: export card, import dropzone, file list, success/error states.
+8. Settings panel: theme picker (2-column grid, mini preview per theme, selected checkmark), light/dark mode, language ID/EN, sliders/toggles, About (version, credit line). Must close via outside click / Esc / sticky X.
+9. Add/Edit account dialog: name field, photo upload with preview + crop circle, color picker for initial avatar, save/cancel.
+10. Empty states + toasts + confirmation dialogs.
+
+THEMES (full color tokens for each, light AND dark: bg, surface, surface-muted, text, muted, border, accent, accent-2, success, warning, danger, shadow style, radius scale, border width):
+A. Neo Brutal (DEFAULT): semi-3D neo-brutalism — thick dark borders, hard offset shadows, dotted background texture, chunky press-down buttons — but SOFTENED colors, not neon: muted teal/violet/amber on warm cream (light), deep charcoal (dark).
+B. Liquid Glass (improved): Apple-style frosted translucent panels, backdrop blur, specular edge highlights, soft gradient backdrop, large radius. Previous attempt looked ugly — fix it: proper contrast, layered depth, restrained tint.
+C. Pastel Lembut: soft pastel, rounded, clay-like depth.
+D. Tengah Malam: midnight dark, neon glow accents.
+E. Senja: warm sunset gradient accents (orange-purple) used tastefully, not as generic AI gradient.
+F. Klasik Bersih: clean minimal line style.
+
+ALSO SPECIFY:
+- Typography: font pairing recommendations (display + UI), sizes/weights scale.
+- Icon style per theme (same icon set redrawn per theme: brutal chunky / liquid glass / clay / chrome neon / gloss warm / minimal line) for: chat, megaphone, home, reload, moon, sun, settings, plus, search, send, trash, check, close, user, edit, lock, chart, shield.
+- Animation spec: durations + easing curves for panel transitions, modal entrance, bubble pop-in, staggered list entrance, theme crossfade, toggle morph, button press, typing dots, sending plane, quota bar fill, chart bars growing. Respect reduced-motion.
+- Anti-AI-slop rules: what to avoid so it does not look like generic AI-generated UI (no purple-blue gradient everywhere, no cards-in-cards, no Inter-for-everything monotony, no gray text on colored bg, etc.) and what distinctive details make it feel crafted.
+- Accessibility: contrast ratios, focus rings per theme, min target sizes.
+
+Be concrete with hex values and pixel values everywhere. This spec will be turned into visual mockups, so precision matters.

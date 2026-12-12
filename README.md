@@ -29,7 +29,7 @@ Dibuat oleh **Muhafiz Khairi**
   indikator "mengirim…" dan "sedang mengetik…". Riwayat tersimpan lokal.
   Beda dengan Muse Talk-nya Musenatix (server mailbox + bridge di tiap VM),
   cara ini tanpa server tapi hanya jalan selama aplikasi ini terbuka.
-- **Sistem tema + Pengaturan** — 6 tema bawaan, semua mode terang & gelap,
+- **Sistem tema + Pengaturan** — 14 tema, semua mode terang & gelap,
   **ikon beda per tema**:
   - **Neo Brutal** (default) — semi-3D ala neo-brutalism: border tebal,
     bayangan keras offset, tekstur titik, tombol chunky yang "tertekan"
@@ -40,6 +40,7 @@ Dibuat oleh **Muhafiz Khairi**
   - **Tengah Malam** — ikon gaya chrome.
   - **Senja** — ikon gaya gloss warna hangat.
   - **Klasik Bersih** — tampilan bersih, ikon garis minimalis.
+    Katalog lengkap: `your_files/HaeMuse-Tema-Pihak-Ketiga.pdf`.
 - **Pengaturan** — pilihan tema (grid pratinjau mini), mode terang/gelap,
   bahasa Indonesia/English, kecepatan cek balasan Chat Utama, auto-tidur
   slot, awalan pesan Chat Utama, versi + kredit. Klik area kosong / Esc
@@ -120,11 +121,17 @@ Ikon per tema berasal dari **with icons** (https://withicons.com), paket npm
 (Copyright (c) 2026 with icons contributors). Gaya yang dipakai: brutal
 (Neo Brutal), liquid (Liquid Glass), clay (Pastel Lembut), chrome (Tengah
 Malam), gloss (Senja), line (Klasik Bersih).
+set ikon ini (pemetaan di `renderer/app.js` `ICON_STYLE`).
+
+HaeMuse (aksen didalami demi kontras). Warna dijaga tidak jreng.
 
 Logika multi-akun (slot terisolasi + broadcast) terinspirasi pola yang
 dipopulerkan proyek open source **ldjx7/multi-agent-account-manager**
 (叠号/Diehao, lisensi Apache-2.0) dan aplikasi Musenatix. Kode di repo ini
 ditulis sendiri dari nol (Electron), bukan salinan kode mereka.
+
+Atribusi lengkap semua pola yang diadopsi (muse-switcher, ldjx7,
+muse2api, Obsidian Prism, withicons): lihat [CREDITS.md](CREDITS.md).
 
 Mengelola banyak akun + otomasi sesi web adalah wilayah abu-abu ketentuan
 layanan Muse. Pakai dengan risiko sendiri; uji dulu dengan akun cadangan

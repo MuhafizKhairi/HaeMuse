@@ -1,0 +1,6 @@
+/* Logo provider di chat bar (SVG inline).
+   .plogo.working { animation: pulse 1s ease-in-out infinite; }
+   .plogo.spin { animation: spin .6s ease; } /* saat ganti model */
+   @keyframes pulse { 50% { transform: scale(1.14); filter: drop-shadow(0 0 10px currentColor); } }
+   @keyframes spin { from { transform: rotate(0) scale(.7); } to { transform: rotate(360deg) scale(1); } }
+*/

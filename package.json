@@ -1,9 +1,38 @@
 {
   "author": "Muhafiz Khairi",
+  "build": {
+    "appId": "com.hae.haemuse",
+    "files": [
+      "main.js",
+      "preload.js",
+      "reply-logic.js",
+      "api-logic.js",
+      "quota-logic.js",
+      "status-logic.js",
+      "renderer/**",
+      "package.json"
+    ],
+    "mac": {
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "arch": [
+            "arm64"
+          ],
+          "target": "zip"
+        }
+      ]
+    },
+    "productName": "HaeMuse"
+  },
   "description": "Kelola banyak akun Muse dalam satu aplikasi desktop — slot terisolasi per akun, broadcast, Chat Utama, sistem tema + pengaturan.",
   "license": "MIT",
   "main": "main.js",
   "name": "haemuse",
   "productName": "HaeMuse",
-  "version": "0.3.3"
+  "scripts": {
+    "dist:mac": "electron-builder --mac --arm64",
+    "start": "electron ."
+  },
+  "version": "0.4.3"
 }

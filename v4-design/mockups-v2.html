@@ -1,0 +1,253 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><style>
+@page{size:1280px 820px;margin:0}
+*{box-sizing:border-box;margin:0;font-family:"Segoe UI",system-ui,sans-serif;color:#1d1d1f}
+.page{width:1280px;height:820px;page-break-after:always;position:relative;overflow:hidden;background:#f6f1e7;background-image:radial-gradient(rgba(29,29,31,.13) 1.2px,transparent 1.3px);background-size:14px 14px;padding:44px 52px}
+.eyebrow{font-size:12px;font-weight:900;letter-spacing:.22em;text-transform:uppercase;background:#1d1d1f;color:#f6f1e7;display:inline-block;padding:5px 12px;transform:rotate(-1.2deg)}
+h1{font-size:76px;font-weight:900;letter-spacing:-.03em;line-height:.95;margin:18px 0 10px}
+h1 .hl{background:#f4a259;padding:0 14px;border:3px solid #1d1d1f;box-shadow:6px 6px 0 #1d1d1f;display:inline-block;transform:rotate(-1deg)}
+.sub{font-size:19px;font-weight:600;color:#5f5a52;max-width:760px;line-height:1.45}
+.win{background:#fffdf7;border:3px solid #1d1d1f;border-radius:14px;box-shadow:10px 10px 0 #1d1d1f;overflow:hidden}
+.bar{display:flex;align-items:center;gap:10px;padding:12px 18px;border-bottom:3px solid #1d1d1f;background:#fffdf7}
+.dot{width:14px;height:14px;border-radius:50%;border:2.5px solid #1d1d1f}
+.btn{border:2.5px solid #1d1d1f;border-radius:9px;padding:8px 16px;font-weight:800;font-size:14px;background:#fffdf7;box-shadow:3px 3px 0 #1d1d1f}
+.btn.teal{background:#2a9d8f;color:#fff}.btn.amber{background:#f4a259}.btn.ink{background:#1d1d1f;color:#f6f1e7;box-shadow:3px 3px 0 #2a9d8f}
+.pill{font-size:11px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;border:2px solid #1d1d1f;border-radius:999px;padding:3px 10px;display:inline-block}
+.pill.work{background:#2a9d8f;color:#fff}.pill.idle{background:#e9e2d2}.pill.warn{background:#f4a259}
+.side{width:300px;border-right:3px solid #1d1d1f;background:#f6f1e7;padding:18px;display:flex;flex-direction:column;gap:12px}
+.logo{font-size:26px;font-weight:900;letter-spacing:-.02em}.logo b{background:#2a9d8f;color:#fff;padding:1px 9px;border:2.5px solid #1d1d1f;box-shadow:3px 3px 0 #1d1d1f;border-radius:8px}
+.acct{border:2.5px solid #1d1d1f;border-radius:12px;background:#fffdf7;padding:12px 14px;box-shadow:4px 4px 0 #1d1d1f}
+.acct.on{background:#d8efe9;transform:translate(-2px,-2px);box-shadow:6px 6px 0 #1d1d1f}
+.ava{width:44px;height:44px;border-radius:11px;border:2.5px solid #1d1d1f;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:19px;color:#fff;flex:none}
+.qbar{height:10px;border:2px solid #1d1d1f;border-radius:99px;background:#fff;overflow:hidden;margin-top:8px}
+.qbar i{display:block;height:100%;background:repeating-linear-gradient(-45deg,#2a9d8f 0 8px,#238578 8px 16px)}
+.qbar.low i{background:repeating-linear-gradient(-45deg,#e76f51 0 8px,#cf5a3e 8px 16px)}
+.mono{font-family:ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums}
+.bubble{border:2.5px solid #1d1d1f;border-radius:14px;padding:13px 17px;background:#fffdf7;box-shadow:4px 4px 0 #1d1d1f;max-width:560px;font-size:15.5px;line-height:1.5}
+.bubble.me{background:#2a9d8f;color:#fff;margin-left:auto;border-bottom-right-radius:3px}
+.bubble.them{border-bottom-left-radius:3px}
+.mention{background:#f4a259;border:2px solid #1d1d1f;border-radius:6px;padding:0 7px;font-weight:900}
+.caption{position:absolute;bottom:26px;left:52px;right:52px;display:flex;justify-content:space-between;font-size:13px;font-weight:700;color:#5f5a52}
+.caption b{color:#1d1d1f}
+h2{font-size:44px;font-weight:900;letter-spacing:-.025em;line-height:1.02;margin:14px 0 8px}
+.note{font-size:15px;font-weight:600;color:#5f5a52;line-height:1.5}
+</style></head><body>
+
+<!-- COVER -->
+<div class="page" style="display:flex;flex-direction:column;justify-content:center">
+<span class="eyebrow">HaeMuse v0.4.0 · Desain UI v2</span>
+<h1>Neo Brutal,<br>tapi <span class="hl">lebih berani.</span></h1>
+<p class="sub">Bukan ganti identitas — identitas aslinya yang dinaikkan: hierarki lebih tegas, angka kuota jadi pahlawan, status akun jadi drama visual, gerak yang terasa fisik. Fitur baru v0.4.0 masuk tanpa bikin aplikasi terasa seperti template dashboard.</p>
+<div style="display:flex;gap:14px;margin-top:36px">
+<span class="btn teal">6 tema</span><span class="btn amber">Group chat @mention</span><span class="btn">Dashboard kuota</span><span class="btn">Auto approve</span><span class="btn ink">Backup akun</span>
+</div>
+<div class="caption"><span><b>HaeMuse</b> — dibuat oleh Muhafiz Khairi</span><span>Mockup persetujuan · belum diimplementasikan</span></div>
+</div>
+
+<!-- DESIGN SYSTEM -->
+<div class="page">
+<span class="eyebrow">01 · Sistem desain</span><h2>Satu jiwa, enam kulit.</h2>
+<p class="note" style="max-width:900px">v1 gagal karena enam tema = enam font + tabel token. v2: <b>satu tipografi</b> (grotesque tebal 800/900 + mono buat angka), tema beda di <b>bentuk, bayangan, ikon, dan kepribadian gerak</b> — bukan cuma warna.</p>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:30px">
+<div class="win" style="padding:22px"><div class="logo"><b>H</b> Neo Brutal</div><p class="note" style="margin-top:12px">Default. Krem kertas, border 2.5px, bayangan keras, stiker miring, tombol tertekan fisik.</p><div style="margin-top:14px;display:flex;gap:8px"><span class="pill work">Bekerja</span><span class="pill warn">Kuota tipis</span></div></div>
+<div class="win" style="padding:22px;background:linear-gradient(150deg,#e9eff6,#f2ecf7);border-color:#9db4c8;box-shadow:0 18px 40px -18px rgba(16,24,32,.45)"><div style="font-size:24px;font-weight:800">Liquid Glass</div><p class="note" style="margin-top:12px">Kaca buram, satu aksen biru, highlight tepi. Kontras teks dijaga scrim — nggak muddy lagi.</p></div>
+<div class="win" style="padding:22px;background:#fdf3f7;border-color:#d9c4d4;border-radius:26px;box-shadow:inset 0 3px 0 #fff,0 14px 26px -14px rgba(150,90,140,.5)"><div style="font-size:24px;font-weight:800">Pastel Lembut</div><p class="note" style="margin-top:12px">Clay matte, sudut besar, bayangan dalam. Gerak lambat &amp; empuk.</p></div>
+<div class="win" style="padding:22px;background:#101216;color:#eef0f6;border-color:#2ee6c5;box-shadow:0 0 26px -6px rgba(46,230,197,.55)"><div style="font-size:24px;font-weight:800;color:#eef0f6">Tengah Malam</div><p class="note" style="margin-top:12px;color:#9aa3b2">Chrome metalik, glow neon tipis, ikon menyala. Buat sesi malam.</p></div>
+<div class="win" style="padding:22px;background:linear-gradient(160deg,#fff3e4,#ffe9ec);border-color:#e8b08a;border-radius:20px;box-shadow:0 16px 30px -16px rgba(232,115,74,.6)"><div style="font-size:24px;font-weight:800">Senja</div><p class="note" style="margin-top:12px">Gloss hangat oranye-ungu, tapi teks tetap di permukaan solid.</p></div>
+<div class="win" style="padding:22px;box-shadow:0 2px 6px rgba(20,22,26,.08);border-width:1.5px"><div style="font-size:24px;font-weight:700">Klasik Bersih</div><p class="note" style="margin-top:12px">Garis minimalis, hampir tanpa bayangan. Mode fokus.</p></div>
+</div>
+<div style="display:flex;gap:16px;margin-top:28px;align-items:stretch">
+<div class="win" style="flex:1;padding:18px 22px"><div style="font-size:13px;font-weight:900;letter-spacing:.15em">TIPOGRAFI</div><div style="font-size:34px;font-weight:900;letter-spacing:-.02em">Judul 900 rapat</div><div class="mono" style="font-size:22px;font-weight:700">kuota 82% · 01:24:07</div><p class="note">Angka selalu mono tabular — nggak goyang pas berubah.</p></div>
+<div class="win" style="flex:1;padding:18px 22px"><div style="font-size:13px;font-weight:900;letter-spacing:.15em">GERAK</div><p class="note" style="margin-top:8px">Tekan tombol 90ms bayangan menyusut · panel meluncur 240ms ease-out · bubble pop 180ms · ganti tema crossfade 300ms. Hormati reduced-motion.</p></div>
+<div class="win" style="flex:1;padding:18px 22px;background:#1d1d1f"><div style="font-size:13px;font-weight:900;letter-spacing:.15em;color:#f4a259">ANTI-SLOP</div><p class="note" style="margin-top:8px;color:#f6f1e7">Tanpa gradasi ungu-biru, tanpa kartu di dalam kartu, tanpa ikon tile membulat di tiap judul, tanpa abu-abu di atas warna.</p></div>
+</div>
+<div class="caption"><span><b>Prinsip:</b> satu elemen pahlawan per layar</span><span>02 / 10</span></div>
+</div>
+<!-- MAIN -->
+<div class="page" style="padding:36px 44px">
+<span class="eyebrow">02 · Layar utama</span>
+<div class="win" style="margin-top:20px;display:flex;height:640px">
+ <div class="side">
+  <div style="display:flex;justify-content:space-between;align-items:center"><div class="logo"><b>H</b> HaeMuse</div><span class="btn" style="padding:4px 12px;border-radius:999px">☀</span></div>
+  <div class="acct" style="background:#f4a259"><div style="font-weight:900;font-size:17px">💬 Chat Utama</div><div style="font-size:13px;font-weight:600">Satu chat buat semua Muse</div></div>
+  <div style="font-size:12px;font-weight:900;letter-spacing:.18em;margin-top:4px">AKUN · 2 AKTIF</div>
+  <div class="acct on"><div style="display:flex;gap:12px;align-items:center"><div class="ava" style="background:#e76f51">C</div><div style="flex:1"><div style="font-weight:900;font-size:17px">Muse Ceo</div><span class="pill work">● Sedang bekerja</span></div><div class="mono" style="font-size:24px;font-weight:800">82%</div></div><div class="qbar"><i style="width:82%"></i></div><div class="mono" style="font-size:12px;margin-top:5px;font-weight:700">kuota mingguan · reset Sab 01.00</div></div>
+  <div class="acct"><div style="display:flex;gap:12px;align-items:center"><div class="ava" style="background:#2a9d8f">A</div><div style="flex:1"><div style="font-weight:900;font-size:17px">Muse Axiom</div><span class="pill idle">Diam · 04.52</span></div><div class="mono" style="font-size:24px;font-weight:800;color:#e76f51">18%</div></div><div class="qbar low"><i style="width:18%"></i></div><div class="mono" style="font-size:12px;margin-top:5px;font-weight:700">kuota tipis — hati-hati tugas besar</div></div>
+  <div style="flex:1"></div>
+  <div class="acct" style="display:flex;gap:12px;align-items:center"><div class="ava" style="background:#8b7bc7">H</div><div><div style="font-weight:900">Hafiz Khairi</div><div style="font-size:12.5px;font-weight:600;color:#5f5a52">Klik buat ubah nama &amp; foto</div></div></div>
+  <button class="btn teal" style="padding:13px;font-size:16px">+ Tambah Akun</button>
+  <button class="btn" style="padding:11px">⚙ Pengaturan</button>
+ </div>
+ <div style="flex:1;display:flex;flex-direction:column">
+  <div class="bar"><b style="font-size:19px">Muse Ceo</b><span class="pill work">Slot aktif</span><span style="flex:1"></span><span class="btn">⌂ Beranda</span><span class="btn">↻ Muat Ulang</span><span class="btn">☾ Tidurkan</span><span class="btn amber">📣 Broadcast</span></div>
+  <div style="flex:1;padding:30px 36px;display:flex;flex-direction:column;gap:18px">
+   <div class="bubble them">Siap, Hafiz. Kuota minggu ini masih 82%, tugas besar aman digas.</div>
+   <div class="bubble me">oke, nanti v0.4.0 kita bangun dari desain v2 ini ya</div>
+   <div class="bubble them"><span class="pill work" style="margin-right:8px">Mengetik</span> <b>· · ·</b></div>
+  </div>
+  <div style="padding:20px 28px;border-top:3px solid #1d1d1f;display:flex;gap:14px"><div style="flex:1;border:2.5px solid #1d1d1f;border-radius:12px;padding:15px 18px;font-weight:600;color:#5f5a52;background:#fff">Tulis pesan… (Enter kirim)</div><button class="btn teal" style="padding:0 30px;font-size:16px">Kirim ➤</button></div>
+ </div>
+</div>
+<div class="caption"><span><b>Pahlawan layar:</b> angka kuota raksasa per akun — status terbaca sekilas</span><span>03 / 10</span></div>
+</div>
+
+<!-- GROUP CHAT -->
+<div class="page" style="padding:36px 44px">
+<span class="eyebrow">03 · Chat Utama — group chat</span>
+<div class="win" style="margin-top:20px;height:640px;display:flex;flex-direction:column">
+ <div class="bar"><b style="font-size:20px">💬 Chat Utama</b><span class="pill work">Ceo</span><span class="pill work">Axiom</span><span class="pill idle">Aurel</span><span style="flex:1"></span><span style="font-weight:700;color:#2a9d8f;font-size:14px">Bersihkan riwayat</span></div>
+ <div style="flex:1;padding:28px 40px;display:flex;flex-direction:column;gap:16px;position:relative">
+  <div class="bubble me">gais, render teaser dibagi ya. <span class="mention">@Axiom</span> pegang stills, <span class="mention">@Ceo</span> atur jadwal posting</div>
+  <div><div style="font-weight:900;margin-bottom:6px">Muse Axiom <span class="mono" style="color:#5f5a52;font-size:13px">10.51</span></div><div class="bubble them">Siap. Stills #25 kukerjakan, crop urutannya kucek dulu sebelum kirim.</div></div>
+  <div><div style="font-weight:900;margin-bottom:6px">Muse Ceo <span class="pill work">sedang mengetik · 00:07</span></div><div class="bubble them" style="min-width:280px"><b style="font-size:22px">· · ·</b><div class="mono" style="font-size:12px;font-weight:700;margin-top:4px">menunggu balasan… 7 dtk</div></div></div>
+  <div class="win" style="position:absolute;left:40px;bottom:6px;width:340px;padding:10px;box-shadow:6px 6px 0 #1d1d1f">
+   <div style="font-size:11px;font-weight:900;letter-spacing:.15em;padding:4px 8px">MENTION SIAPA?</div>
+   <div style="display:flex;gap:10px;align-items:center;padding:9px;border:2.5px solid #1d1d1f;border-radius:10px;background:#d8efe9;font-weight:800"><span class="ava" style="width:34px;height:34px;background:#e76f51;font-size:15px">C</span> Muse Ceo <span class="pill work" style="margin-left:auto">82%</span></div>
+   <div style="display:flex;gap:10px;align-items:center;padding:9px;font-weight:800"><span class="ava" style="width:34px;height:34px;background:#2a9d8f;font-size:15px">A</span> Muse Axiom <span class="pill warn" style="margin-left:auto">18%</span></div>
+  </div>
+ </div>
+ <div style="padding:18px 28px;border-top:3px solid #1d1d1f;display:flex;gap:14px"><div style="flex:1;border:2.5px solid #1d1d1f;border-radius:12px;padding:15px 18px;font-weight:700;background:#fff">@<span style="color:#5f5a52">ketik @ buat mention Muse tertentu…</span></div><button class="btn teal" style="padding:0 30px;font-size:16px">Kirim ➤</button></div>
+</div>
+<div class="caption"><span><b>Pahlawan layar:</b> popup @mention dengan sisa kuota — mention yang masih sanggup kerja</span><span>04 / 10</span></div>
+</div>
+
+<!-- BROADCAST -->
+<div class="page" style="padding:36px 44px">
+<span class="eyebrow">04 · Broadcast</span>
+<div style="display:flex;gap:34px;margin-top:24px;align-items:flex-start">
+ <div class="win" style="flex:1.25;padding:30px">
+  <div style="font-size:32px;font-weight:900;letter-spacing:-.02em">📣 Broadcast</div>
+  <p class="note" style="margin:8px 0 20px">Satu pesan, tiap Muse bisa beda sesi tujuan.</p>
+  <div style="border:2.5px solid #1d1d1f;border-radius:12px;padding:18px;font-size:17px;font-weight:600;background:#fff;min-height:110px">hai, selamat siang gais — siap kerja rodi hari ini?</div>
+  <div style="display:flex;gap:12px;margin-top:20px"><button class="btn" style="flex:1;padding:13px">Hapus</button><button class="btn amber" style="flex:2;padding:13px;font-size:17px">Kirim ke 2 Muse ➤</button></div>
+ </div>
+ <div style="flex:1;display:flex;flex-direction:column;gap:18px">
+  <div class="acct on" style="padding:18px"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:18px">Muse Ceo</b><span class="pill work">Terkirim ✓</span></div><div style="margin-top:12px;display:flex;gap:10px"><span class="btn teal" style="flex:1;text-align:center">＋ Sesi baru</span><span class="btn" style="flex:1;text-align:center">Sesi aktif</span></div></div>
+  <div class="acct" style="padding:18px"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:18px">Muse Axiom</b><span class="pill warn">Mengirim… 00:04</span></div><div class="qbar" style="margin-top:14px"><i style="width:64%"></i></div><div class="mono" style="font-size:12.5px;font-weight:700;margin-top:6px">memuat halaman → memilih sesi → mengirim</div><div style="margin-top:12px;display:flex;gap:10px"><span class="btn" style="flex:1;text-align:center">＋ Sesi baru</span><span class="btn teal" style="flex:1;text-align:center">“Render teaser…”</span></div></div>
+  <div class="win" style="padding:18px 22px;background:#1d1d1f"><b style="color:#f4a259;font-size:17px">Nggak ada lagi status pura-pura.</b><p class="note" style="color:#f6f1e7;margin-top:6px">Gagal = error jelas per akun. Terkirim = terverifikasi masuk.</p></div>
+ </div>
+</div>
+<div class="caption"><span><b>Pahlawan layar:</b> progres per akun yang jujur, tahap demi tahap</span><span>05 / 10</span></div>
+</div>
+
+<!-- QUOTA + MONITOR -->
+<div class="page" style="padding:36px 44px">
+<span class="eyebrow">05 · Kuota &amp; monitor</span>
+<div style="display:flex;gap:26px;margin-top:24px">
+ <div class="win" style="flex:1.2;padding:30px">
+  <div style="font-size:13px;font-weight:900;letter-spacing:.18em">KUOTA MINGGUAN · SEMUA AKUN</div>
+  <div style="display:flex;align-items:baseline;gap:16px;margin-top:10px"><span class="mono" style="font-size:96px;font-weight:800;letter-spacing:-.04em;line-height:1">63%</span><span class="pill warn" style="font-size:13px;padding:6px 14px">Reset Sab 01.00</span></div>
+  <div style="display:flex;flex-direction:column;gap:16px;margin-top:26px">
+   <div><div style="display:flex;justify-content:space-between;font-weight:900"><span>Muse Ceo</span><span class="mono">82%</span></div><div class="qbar" style="height:16px"><i style="width:82%"></i></div></div>
+   <div><div style="display:flex;justify-content:space-between;font-weight:900"><span>Muse Axiom</span><span class="mono" style="color:#e76f51">18%</span></div><div class="qbar low" style="height:16px"><i style="width:18%"></i></div></div>
+   <div><div style="display:flex;justify-content:space-between;font-weight:900"><span>Aurel</span><span class="mono">91%</span></div><div class="qbar" style="height:16px"><i style="width:91%"></i></div></div>
+  </div>
+ </div>
+ <div class="win" style="flex:1;padding:30px">
+  <div style="font-size:13px;font-weight:900;letter-spacing:.18em">AKTIVITAS SESI · 7 HARI</div>
+  <div style="display:flex;align-items:flex-end;gap:14px;height:230px;margin-top:26px;border-bottom:3px solid #1d1d1f;padding:0 6px">
+   <div style="flex:1;background:#e9e2d2;border:2.5px solid #1d1d1f;height:38%"></div><div style="flex:1;background:#e9e2d2;border:2.5px solid #1d1d1f;height:55%"></div><div style="flex:1;background:#f4a259;border:2.5px solid #1d1d1f;height:72%;box-shadow:4px 4px 0 #1d1d1f"></div><div style="flex:1;background:#e9e2d2;border:2.5px solid #1d1d1f;height:48%"></div><div style="flex:1;background:#2a9d8f;border:2.5px solid #1d1d1f;height:96%;box-shadow:4px 4px 0 #1d1d1f"></div><div style="flex:1;background:#e9e2d2;border:2.5px solid #1d1d1f;height:64%"></div><div style="flex:1;background:#f4a259;border:2.5px solid #1d1d1f;height:80%"></div>
+  </div>
+  <div class="mono" style="display:flex;justify-content:space-between;font-weight:800;margin-top:10px;font-size:14px"><span>Sab</span><span>Min</span><span>Sen</span><span>Sel</span><span>Rab</span><span>Kam</span><span>Jum</span></div>
+  <div style="display:flex;gap:14px;margin-top:24px"><div class="acct" style="flex:1;text-align:center"><div class="mono" style="font-size:34px;font-weight:800">263</div><div style="font-weight:800;font-size:13px">sesi minggu ini</div></div><div class="acct" style="flex:1;text-align:center"><div class="mono" style="font-size:34px;font-weight:800">3/3</div><div style="font-weight:800;font-size:13px">login sehat</div></div><div class="acct" style="flex:1;text-align:center"><div class="mono" style="font-size:34px;font-weight:800">242×</div><div style="font-weight:800;font-size:13px">total dibuka</div></div></div>
+ </div>
+</div>
+<div class="caption"><span><b>Pahlawan layar:</b> satu angka raksasa 63% — sisanya pendukung</span><span>06 / 10</span></div>
+</div>
+
+<!-- AUTO APPROVE + BACKUP -->
+<div class="page" style="padding:36px 44px">
+<span class="eyebrow">06 · Auto approve &amp; backup</span>
+<div style="display:flex;gap:26px;margin-top:24px">
+ <div class="win" style="flex:1.15;padding:30px">
+  <div style="font-size:30px;font-weight:900">Auto Approve</div>
+  <p class="note" style="margin:8px 0 20px">Kategori aman disetujui otomatis. Yang berbahaya selalu manual — tanpa kecuali.</p>
+  <div style="display:flex;flex-direction:column;gap:13px">
+   <div class="acct" style="display:flex;justify-content:space-between;align-items:center"><b>Upload &amp; link</b><span class="btn teal" style="border-radius:999px;padding:5px 18px">ON</span></div>
+   <div class="acct" style="display:flex;justify-content:space-between;align-items:center"><b>Storage Drive</b><span class="btn teal" style="border-radius:999px;padding:5px 18px">ON</span></div>
+   <div class="acct" style="display:flex;justify-content:space-between;align-items:center"><b>Kirim pesan</b><span class="btn" style="border-radius:999px;padding:5px 18px">OFF</span></div>
+   <div class="acct" style="display:flex;justify-content:space-between;align-items:center;background:#fbe3e0"><b>💳 Pembayaran · hapus data · password · OTP</b><span class="pill" style="background:#e76f51;color:#fff">Selalu manual</span></div>
+  </div>
+ </div>
+ <div class="win" style="flex:1;padding:30px;background:#1d1d1f">
+  <div style="font-size:30px;font-weight:900;color:#f6f1e7">Backup Akun</div>
+  <p class="note" style="color:#d8d2c4;margin:8px 0 22px">Pindah device tanpa login ulang satu-satu. File backup terenkripsi, kamu yang pegang kuncinya.</p>
+  <button class="btn amber" style="width:100%;padding:16px;font-size:17px">⬇ Export semua akun</button>
+  <button class="btn" style="width:100%;padding:16px;font-size:17px;margin-top:14px">⬆ Import dari file backup</button>
+  <div class="mono" style="color:#f4a259;font-weight:700;margin-top:20px;font-size:14px">backup terakhir: belum pernah — gas bikin sekarang</div>
+ </div>
+</div>
+<div class="caption"><span><b>Pahlawan layar:</b> baris merah “selalu manual” — kepercayaan dibangun visual</span><span>07 / 10</span></div>
+</div>
+
+<!-- SETTINGS -->
+<div class="page" style="padding:36px 44px">
+<span class="eyebrow">07 · Pengaturan &amp; tema</span>
+<div class="win" style="margin-top:20px;padding:30px 34px;height:640px">
+ <div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:34px;font-weight:900">⚙ Pengaturan</div><span class="btn" style="border-radius:50%;width:44px;height:44px;text-align:center;padding:8px 0;font-size:18px">✕</span></div>
+ <div style="font-size:13px;font-weight:900;letter-spacing:.18em;margin:24px 0 14px">TEMA — KLIK BUAT COBA LANGSUNG</div>
+ <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:18px">
+  <div class="acct on" style="padding:16px"><div style="height:74px;border:2.5px solid #1d1d1f;border-radius:9px;background:#f6f1e7;box-shadow:4px 4px 0 #1d1d1f;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:19px">Neo Brutal ✓</div><div style="font-weight:800;margin-top:10px">Chunky · bayangan keras</div></div>
+  <div class="acct" style="padding:16px"><div style="height:74px;border:2px solid #9db4c8;border-radius:16px;background:linear-gradient(150deg,#e9eff6,#f2ecf7);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:19px">Liquid Glass</div><div style="font-weight:800;margin-top:10px">Kaca buram · satu aksen</div></div>
+  <div class="acct" style="padding:16px"><div style="height:74px;border:2px solid #d9c4d4;border-radius:22px;background:#fdf3f7;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:19px">Pastel Lembut</div><div style="font-weight:800;margin-top:10px">Clay · sudut besar</div></div>
+  <div class="acct" style="padding:16px"><div style="height:74px;border:2px solid #2ee6c5;border-radius:10px;background:#101216;color:#eef0f6;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:19px">Tengah Malam</div><div style="font-weight:800;margin-top:10px">Chrome · glow neon</div></div>
+  <div class="acct" style="padding:16px"><div style="height:74px;border:2px solid #e8b08a;border-radius:16px;background:linear-gradient(160deg,#fff3e4,#ffe9ec);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:19px">Senja</div><div style="font-weight:800;margin-top:10px">Gloss hangat</div></div>
+  <div class="acct" style="padding:16px"><div style="height:74px;border:1.5px solid #c9c9c9;border-radius:8px;background:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:19px">Klasik Bersih</div><div style="font-weight:800;margin-top:10px">Garis minimalis</div></div>
+ </div>
+ <div style="display:flex;gap:16px;margin-top:26px">
+  <div class="acct" style="flex:1;display:flex;justify-content:space-between;align-items:center"><b>Mode terang / gelap</b><span class="btn amber" style="border-radius:999px">☀ ——— ●</span></div>
+  <div class="acct" style="flex:1;display:flex;justify-content:space-between;align-items:center"><b>Bahasa</b><span class="btn">Indonesia ▾</span></div>
+  <div class="acct" style="flex:1;display:flex;justify-content:space-between;align-items:center"><b>Cek balasan</b><span class="btn mono">0,7 dtk ▾</span></div>
+ </div>
+ <p class="note" style="margin-top:24px">Klik area kosong atau Esc buat keluar — nggak perlu scroll nyari tombol tutup. · HaeMuse v0.4.0 · Dibuat oleh <b>Muhafiz Khairi</b></p>
+</div>
+<div class="caption"><span><b>Pahlawan layar:</b> pratinjau tema sebesar kartu, bukan swatch mungil</span><span>08 / 10</span></div>
+</div>
+
+<!-- ADD ACCOUNT -->
+<div class="page" style="padding:36px 44px">
+<span class="eyebrow">08 · Tambah / edit akun</span>
+<div style="display:flex;gap:30px;margin-top:24px;align-items:flex-start">
+ <div class="win" style="flex:1;padding:32px">
+  <div style="font-size:32px;font-weight:900">Tambah Akun Muse</div>
+  <div style="display:flex;gap:20px;align-items:center;margin:26px 0">
+   <div style="width:104px;height:104px;border:3px dashed #1d1d1f;border-radius:20px;background:#f6f1e7;display:flex;align-items:center;justify-content:center;font-size:40px;transform:rotate(-2deg)">📷</div>
+   <div><b style="font-size:18px">Foto akun</b><p class="note">Biar nggak ketuker pas broadcast.<br>Diperkecil otomatis, tersimpan lokal.</p><span class="btn" style="display:inline-block;margin-top:10px">Upload foto</span></div>
+  </div>
+  <div style="font-weight:900;margin-bottom:8px">Nama akun</div>
+  <div style="border:2.5px solid #1d1d1f;border-radius:12px;padding:16px 18px;font-size:18px;font-weight:700;background:#fff">Muse Aurel</div>
+  <div style="font-weight:900;margin:20px 0 8px">Warna penanda</div>
+  <div style="display:flex;gap:12px"><span style="width:44px;height:44px;border-radius:12px;background:#e76f51;border:3px solid #1d1d1f;box-shadow:3px 3px 0 #1d1d1f"></span><span style="width:44px;height:44px;border-radius:12px;background:#2a9d8f;border:2.5px solid #1d1d1f"></span><span style="width:44px;height:44px;border-radius:12px;background:#8b7bc7;border:2.5px solid #1d1d1f"></span><span style="width:44px;height:44px;border-radius:12px;background:#f4a259;border:2.5px solid #1d1d1f"></span></div>
+  <button class="btn teal" style="width:100%;padding:16px;font-size:17px;margin-top:28px">Simpan &amp; login</button>
+ </div>
+ <div style="flex:1;display:flex;flex-direction:column;gap:20px">
+  <div class="win" style="padding:24px;background:#d8efe9"><b style="font-size:19px">✓ Muse Aurel ditambahkan</b><p class="note" style="margin-top:6px">Toast masuk dari bawah, bayangan keras, hilang sendiri 3 detik.</p></div>
+  <div class="win" style="padding:34px;text-align:center">
+   <div style="font-size:64px;font-weight:900;letter-spacing:-.03em">Sepi.</div>
+   <p class="note" style="margin:10px 0 20px">Belum ada akun di sini.<br>Tambah Muse pertamamu, gas kerja rodi.</p>
+   <button class="btn amber" style="padding:14px 30px;font-size:16px">+ Tambah Akun</button>
+  </div>
+  <div class="win" style="padding:22px 26px"><b style="font-size:17px">Edit / Reset per akun</b><p class="note" style="margin-top:6px">Klik kanan akun: ubah nama &amp; foto, reset slot, tidurkan. Aksi berbahaya selalu konfirmasi.</p></div>
+ </div>
+</div>
+<div class="caption"><span><b>Pahlawan layar:</b> foto akun besar miring stiker — identitas dulu, form kemudian</span><span>09 / 10</span></div>
+</div>
+
+<!-- THEME SHEET -->
+<div class="page" style="padding:36px 44px">
+<span class="eyebrow">09 · Satu layar, enam tema</span>
+<h2 style="font-size:38px">Beda bentuk &amp; gerak, bukan cuma warna.</h2>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:22px">
+ <div class="win" style="padding:18px"><b>Neo Brutal · terang</b><div class="acct on" style="margin-top:12px"><b>Muse Ceo</b> <span class="pill work">Bekerja</span><div class="qbar"><i style="width:82%"></i></div></div><p class="note" style="margin-top:10px;font-size:13.5px">Ikon chunky, tekan 90ms.</p></div>
+ <div class="win" style="padding:18px;background:#191919;color:#f2ecdf;border-color:#e8e0d0;box-shadow:8px 8px 0 #000"><b>Neo Brutal · gelap</b><div style="margin-top:12px;border:2.5px solid #e8e0d0;border-radius:12px;padding:12px 14px;background:#232323"><b>Muse Ceo</b> <span class="pill work">Bekerja</span><div class="qbar"><i style="width:82%"></i></div></div><p class="note" style="margin-top:10px;font-size:13.5px;color:#b3aa99">Krem di atas arang, tetap keras.</p></div>
+ <div class="win" style="padding:18px;background:linear-gradient(150deg,#e9eff6,#f2ecf7);border-color:#9db4c8;box-shadow:0 18px 40px -18px rgba(16,24,32,.45)"><b>Liquid Glass</b><div style="margin-top:12px;border:1.5px solid #c9d6e2;border-radius:16px;padding:12px 14px;background:rgba(255,255,255,.75)"><b>Muse Ceo</b> <span class="pill" style="background:#2e6be6;color:#fff;border-color:#2e6be6">Bekerja</span></div><p class="note" style="margin-top:10px;font-size:13.5px">Ikon kaca, gerak meluncur 320ms.</p></div>
+ <div class="win" style="padding:18px;background:#fdf3f7;border-color:#d9c4d4;border-radius:26px;box-shadow:inset 0 3px 0 #fff,0 14px 26px -14px rgba(150,90,140,.5)"><b>Pastel Lembut</b><div style="margin-top:12px;border:2px solid #d9c4d4;border-radius:18px;padding:12px 14px;background:#fff"><b>Muse Ceo</b> <span class="pill" style="background:#f3c6dd;border-color:#d9a7c2">Bekerja</span></div><p class="note" style="margin-top:10px;font-size:13.5px">Ikon clay, gerak empuk 380ms.</p></div>
+ <div class="win" style="padding:18px;background:#101216;color:#eef0f6;border-color:#2ee6c5;box-shadow:0 0 26px -6px rgba(46,230,197,.55)"><b>Tengah Malam</b><div style="margin-top:12px;border:1.5px solid #2ee6c5;border-radius:10px;padding:12px 14px;background:#161a22"><b>Muse Ceo</b> <span class="pill" style="background:#2ee6c5;color:#06231d;border-color:#2ee6c5">Bekerja</span></div><p class="note" style="margin-top:10px;font-size:13.5px;color:#9aa3b2">Ikon chrome, glow berdenyut.</p></div>
+ <div class="win" style="padding:18px;background:linear-gradient(160deg,#fff3e4,#ffe9ec);border-color:#e8b08a;border-radius:20px"><b>Senja / Klasik</b><div style="margin-top:12px;border:2px solid #e8b08a;border-radius:14px;padding:12px 14px;background:#fff"><b>Muse Ceo</b> <span class="pill warn">Bekerja</span></div><p class="note" style="margin-top:10px;font-size:13.5px">Gloss hangat / garis bersih.</p></div>
+</div>
+<div class="win" style="margin-top:24px;padding:20px 26px;background:#1d1d1f;display:flex;justify-content:space-between;align-items:center">
+ <div style="color:#f6f1e7;font-size:19px;font-weight:800">Setuju arahnya? Baru kita bangun v0.4.0-nya.</div>
+ <span class="btn amber" style="font-size:16px;padding:12px 24px">Gas bangun ➤</span>
+</div>
+<div class="caption"><span><b>HaeMuse v0.4.0</b> · desain v2</span><span>10 / 10</span></div>
+</div>
+</body></html>

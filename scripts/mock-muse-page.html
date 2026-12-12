@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><title>Muse (mock)</title>
+<style>
+  body { margin: 0; font-family: sans-serif; display: flex; }
+  nav { width: 220px; background: #eee; padding: 12px; }
+  main { flex: 1; padding: 16px; min-height: 600px; }
+  .messages { max-width: 700px; }
+  .message { margin: 12px 0; padding: 10px; border: 1px solid #ccc; border-radius: 8px; }
+  .composer-wrap { margin-top: 16px; max-width: 700px; }
+  textarea { width: 100%; min-height: 60px; }
+</style>
+</head><body>
+<nav><ul class="session-list">
+  <li class="session-item">Generate image of cat</li>
+  <li class="session-item">Cek api Otakudesu</li>
+  <li class="session-item">Buat animasi stickman</li>
+</ul></nav>
+<main>
+  <div class="messages" id="messages">
+    <div class="message user"><p>Anda: [Chat Utama HaeMuse] tes lama</p></div>
+    <div class="message assistant"><p>Halo, ini balasan lama.</p></div>
+  </div>
+  <div class="composer-wrap">
+    <textarea placeholder="Tulis pesan..."></textarea>
+    <button type="submit" aria-label="Kirim">Kirim</button>
+    <span id="gen"></span>
+  </div>
+</main>
+<script>
+  const ta = document.querySelector('textarea');
+  const btn = document.querySelector('button[type="submit"]');
+  const msgs = document.getElementById('messages');
+  const gen = document.getElementById('gen');
+  btn.addEventListener('click', () => {
+    const v = ta.value;
+    if (!v.trim()) return;
+    const u = document.createElement('div');
+    u.className = 'message user';
+    const up = document.createElement('p');
+    up.textContent = 'Anda: ' + v;
+    u.appendChild(up);
+    msgs.appendChild(u);
+    ta.value = '';
+    const stop = document.createElement('button');
+    stop.setAttribute('aria-label', 'Stop');
+    stop.textContent = 'Stop';
+    gen.appendChild(stop);
+    setTimeout(() => {
+      const a = document.createElement('div');
+      a.className = 'message assistant';
+      const ap = document.createElement('p');
+      ap.textContent = 'Halo, ini balasan mock Muse. Siap kerja, Hafiz!';
+      a.appendChild(ap);
+      msgs.appendChild(a);
+      stop.remove();
+    }, 1500);
+  });
+  ta.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); btn.click(); }
+  });
+</script>
+</body></html>

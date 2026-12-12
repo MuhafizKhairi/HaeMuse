@@ -1,0 +1,59 @@
+[HTTP 200 66.7s]
+usage: {'prompt_tokens': 6967, 'completion_tokens': 4934, 'total_tokens': 11901, 'prompt_tokens_details': {'cached_tokens': 6656}, 'completion_tokens_details': {'reasoning_tokens': 3546}}
+model_returned: claude-opus-5.5
+**Direction:** Miku is a host, not wallpaper. Keep her at the edges: peek, watermark, empty states. Never let her compete with message text.
+
+## Palette tokens
+
+| Token | Light | Dark |
+|---|---|---|
+| `bg` | `#F6FBFA` | `#061211` |
+| `surface` | `#FFFFFF` | `#0C1C1A` |
+| `surface-2` | `#EAF6F4` | `#122725` |
+| `text` | `#12201E` | `#EDFFFC` |
+| `muted` | `#637875` | `#89A7A3` |
+| `line` | `#D7E8E5` | `#1D3936` |
+| `accent` | `#39C5BB` | `#39C5BB` |
+| `accent-ink` | `#147F78` | `#8BF0E8` |
+| `pink` | `#FF7EA8` | `#FF91B7` |
+| `glow` | `rgba(57,197,187,.20)` | `rgba(57,197,187,.32)` |
+
+Turquoise carries state. Pink is reserved for hearts, reactions, and one notification dot. Never both at full strength in the same control.
+
+## Typography
+- UI: **Manrope**, 13/14px body, 1.45 line height, 600 for controls.
+- Display: **M PLUS Rounded 1c** only for empty states and settings section titles, 20/28px.
+- Metadata: 11px, 600, uppercase, 0.06em tracking. Messages stay in Manrope.
+
+## Surfaces and Miku moments
+**Chat bubble:** 14px radius, 1px `line`, `surface`. Assistant bubble gets a 10px ribbon notch at lower-left, not a face. User bubble uses `surface-2` with a 2px `accent` right edge. Reactions use a 6px pink heart. No Miku inside message content.
+
+**Background:** Empty-state hero art at 180px. In active chat, use a line-art watermark at **3% light / 5% dark**, 420px wide, lower-right, masked to fade by 60%. Keep it outside the text column. Hide below 720px width.
+
+**Peek buttons:** Settings in the sidebar footer, Broadcast in the composer secondary row. On hover/focus, a 14px Miku ahoge and eye peek over the top edge; Broadcast shows a twin-tail curl around the right edge. Press: 80ms down 1px, return. Idle: no Miku. Touch: show once on long-press, then settle.
+
+**Icons:** 1.5px rounded stroke, 18/20px. Monochrome by default; `accent` only for active state. No rainbow hair icons.
+
+## Transition: 900ms, light to dark
+
+**Motion tokens:** UI ease `cubic-bezier(.16,1,.3,1)`; morph `cubic-bezier(.65,0,.35,1)`; boom `cubic-bezier(.2,.9,.25,1.15)`. No white flash, no layout shift.
+
+**Artwork:** Day Miku (waving, hair lifted) and night Miku (side profile, headset, neon rim) share a fixed head anchor. Day exits with `x:+10px, y:-8px, scale 1→1.04→.98`; night enters with `x:-10px, y:+6px, scale .94→1.06→1`. Crossfade through a ribbon-shaped mask, not a flat dissolve.
+
+| Beat | Time | Miku | Particles | Rest of UI |
+|---|---:|---|---|---|
+| 1. Anticipation | 0–80 | Scale 1→.98, 4px dip. Ribbons compress. | None. | Toggle thumb depresses; shadows flatten 40%; focus ring stays put. |
+| 2. Lift | 80–220 | Slide 8px up, scale 1.02. Day opacity 1→.72. | 6 turquoise motes gather inward. | Background begins 320ms color crossfade at 180ms. Text stays fixed. |
+| 3. Ribbon morph | 220–400 | Mask sweeps left to right; day opacity .72→.18; night .0→.28. Scale 1.04. | 12 motes converge, 2–5px, 60–90px radius. | Sidebar rows stagger 24ms, max 8. Bubbles do not move. |
+| 4. Boom | 400–520 | Scale overshoots 1.12→1.0 at 480ms. Day ends at 0; night reaches .62. | 18-particle radial burst, 60–120px, 70% turquoise, 20% white, 10% pink; max 3 hearts. Ring expands 0→120px, opacity .35→0 in 180ms. | Toggle commits to dark at 460ms. Surfaces crossfade; icons and text begin 220ms fade at 260ms. |
+| 5. Night resolve | 520–720 | Night slides 10px into anchor, scale .98→1, opacity .62→.92. Neon rim blooms to `glow`. | 6 particles linger and fade; no hearts. | Settings and sidebar finish first; chat surface finishes last at 720ms. |
+| 6. Settle | 720–900 | Opacity 1, scale 1. One 2px ribbon settle, no loop. | Zero. | Focus returns to toggle. No bounce, no confetti. |
+
+**Reduced motion:** 120ms crossfade, no scale, no slide, no particles. Miku swaps pose at 60ms.
+
+## When not to show Miku
+- Error, destructive confirmation, account security, authentication, and payment states.
+- Code blocks, tables, attachments, file names, and dense long-form reading.
+- Composer while typing, send button, and any focus-critical control.
+- High-contrast mode, reduced transparency, narrow windows, or low-power mode.
+- More than two peeks visible at once. If in doubt, remove her.

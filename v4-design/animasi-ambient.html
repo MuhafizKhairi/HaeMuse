@@ -1,0 +1,307 @@
+<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><style>
+*{box-sizing:border-box} body{font-family:system-ui,'Segoe UI',sans-serif;color:#1d1d1f;margin:0}
+.page{width:1280px;height:820px;padding:36px 44px;page-break-after:always;overflow:hidden}
+h1{font-size:44px;margin:0 0 8px} h2{font-size:26px;margin:14px 0 6px} .tag{font-size:13px;background:#eee;border-radius:99px;padding:3px 10px;vertical-align:4px}
+p{font-size:15px;line-height:1.55} table{border-collapse:collapse;width:100%;font-size:14px} td,th{border:1px solid #ccc;padding:7px 10px;text-align:left;vertical-align:top}
+.mock{display:flex;height:330px;border-radius:16px;overflow:hidden;border:2px solid #ddd}
+.mside{width:250px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.macct{display:flex;gap:8px;background:rgba(128,128,128,.14);border-radius:12px;padding:8px;font-size:13px}
+.mava{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:900;flex:none}
+.mq{height:6px;border-radius:3px;background:rgba(128,128,128,.3);margin-top:4px;overflow:hidden} .mq i{display:block;height:100%}
+.mmain{flex:1;padding:16px;display:flex;flex-direction:column}
+.mbub{max-width:80%;padding:9px 13px;border-radius:12px;margin:5px 0;background:rgba(128,128,128,.12);font-size:14px}
+.mbub.me{align-self:flex-end}
+.mbar{margin-top:auto;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;font-size:14px}
+.pal{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;margin:8px 0}
+.note{background:#f6f1e7;border-left:4px solid #2a9d8f;padding:12px 16px;font-size:14px}
+</style></head><body>
+<div class="page"><h1>Animasi Ambient &amp; Tepi Chat Bar</h1>
+<p style="font-size:20px">HaeMuse v0.4.0 — rancangan animasi (bukan full-screen): <b>ambient di sisi</b>, <b>animasi di tepi chat bar</b>, dan <b>logo provider beranimasi</b>. 10 ambient · 6 varian tepi · 5 logo · 14 tema chat. Animasi saja, tanpa logika aplikasi.</p>
+<p><b>Aturan emas:</b> animasi tidak pernah menutupi teks pesan · veil 80–88% di belakang teks · pause saat jendela tersembunyi · hormati reduced-motion · anggaran: maks ~130 partikel per efek, 1 canvas ambient + 1 canvas tepi, 30 fps cukup, 0 fps saat pause.</p>
+<p><b>Status:</b> rancangan + prototipe HTML interaktif (animasi beneran jalan). Belum diimplementasikan ke aplikasi.</p>
+<div class="note"><b>Soal bansos Claude:</b> opus dicoba 3× (503 antrean penuh), fable 1× (timeout 524), astra 1× (503) — semuanya gagal karena server padat, bukan karena prompt. Spesifikasi animasi di dokumen ini ditulis Muse langsung dari brief yang sama; tidak ada logika/kode aplikasi yang terkirim ke bansos.</div>
+<h2>Pertanyaan Hafiz: di Obsidian Prism masih bisa ada animasi logo Claude dan lainnya?</h2>
+<p><b>Jawaban jujur:</b> README Obsidian Prism (dicek 12 Des 2026) tidak mendokumentasikan animasi logo provider — yang ada: model picker gaya tabel periodik (keycap model, accent “Follow Model”), quota vial, dan pixel companions. Jadi <b>tidak bisa dipastikan</b> Prism menganimasikan logo Claude/Gemini. Tapi di HaeMuse itu <b>possible banget</b>: HaeMuse aplikasi kita sendiri (Electron), logo di chat bar tinggal dianimasikan pakai CSS/SVG — berdenyut saat model bekerja, berputar 360° saat ganti model, berubah sesuai model terpilih. Tidak butuh injection seperti mod Antigravity.</p>
+</div>
+<div class="page"><h2>10 Animasi Ambient (di sisi, bukan full-screen)</h2>
+<table><tr><th>Animasi</th><th>Deskripsi</th><th>Spesifikasi</th></tr><tr><td><b>Badai Petir</b></td><td>Kilat + hujan deras</td><td>130 hujan · kilat 4–9 dtk · flash 120ms</td></tr><tr><td><b>Hujan</b></td><td>Hujan tenang + riak</td><td>110 hujan · 300 px/dtk</td></tr><tr><td><b>Salju</b></td><td>Keping salju bergoyang</td><td>90 keping · 25 px/dtk</td></tr><tr><td><b>Api / Bara</b></td><td>Bara naik + nyala berdenyut</td><td>70 bara · 60 px/dtk</td></tr><tr><td><b>Daun Gugur</b></td><td>Daun jatuh berputar</td><td>40 daun · 35 px/dtk</td></tr><tr><td><b>Gelembung</b></td><td>Gelembung naik bergoyang</td><td>60 gelembung · 30 px/dtk</td></tr><tr><td><b>Kunang-Kunang</b></td><td>Kunang berkelip melayang</td><td>45 kunang · kelip sinus</td></tr><tr><td><b>Aurora</b></td><td>Pita cahaya bergelombang</td><td>2 pita · 1 siklus/12 dtk</td></tr><tr><td><b>Kelopak Sakura</b></td><td>Kelopak jatuh berputar</td><td>45 kelopak · 22 px/dtk</td></tr><tr><td><b>Langit Bintang</b></td><td>Bintang berkelip + meteor</td><td>120 bintang · meteor 1×/14 dtk</td></tr></table>
+<p><b>Reaksi saat agent bekerja:</b> kecepatan ×1.8, kecerahan naik, partikel lebih rapat. <b>Idle:</b> pelan &amp; redup. <b>Pause:</b> semua diam di posisi terakhir; reduced-motion: canvas diredup 25% + tanpa gerak.</p>
+<h2>6 Varian Tepi Chat Bar</h2>
+<p>Tepi = strip 64px di atas chat bar. Inspirasi screenshot Hafiz: garis bergelombang + kristal es/frost biru-putih merambat di sudut, seperti es membeku di pinggir kaca.</p>
+<table><tr><th>Varian</th><th>Spesifikasi</th></tr><tr><td><b>Es Beku (Frost)</b></td><td>Kristal es merambat dari sudut tepi bar seperti kaca membeku + garis bergelombang biru-putih di atas bar. Tumbuh 0→penuh 20 dtk, berkilau saat bekerja.</td></tr><tr><td><b>Api Membara</b></td><td>Bara oranye naik di sepanjang tepi bar + garis pijar oranye berdenyut. Saat bekerja: bara 2× + garis lebih terang.</td></tr><tr><td><b>Petir Merambat</b></td><td>Garis petir zig-zag merambat di atas bar + flash singkat acak tiap 4–9 dtk. Saat bekerja: 2× lebih sering.</td></tr><tr><td><b>Embun</b></td><td>Tetes embun mengembun di tepi lalu meluncur pelan ke bawah. Saat bekerja: menetes lebih cepat.</td></tr><tr><td><b>Neon</b></td><td>Garis neon gradien berdenyut halus di atas bar (pink→cyan). Saat bekerja: denyut lebih cepat + lebih terang.</td></tr><tr><td><b>Gelombang</b></td><td>Garis bergelombang sinus bergerak pelan di atas bar. Saat bekerja: gelombang lebih tinggi + lebih cepat.</td></tr></table>
+</div>
+<div class="page"><h2>5 Logo Provider Beranimasi (di chat bar)</h2>
+<table><tr><th>Logo</th><th>Animasi</th></tr><tr><td><b>Muse</b></td><td>Percikan ✦ — berdenyut teal saat bekerja, berputar pelan saat idle.</td></tr><tr><td><b>Claude</b></td><td>Asterisk ✳ — kelopak berputar halus saat bekerja, denyut saat mengetik.</td></tr><tr><td><b>Gemini</b></td><td>Bintang 4 sisi ✦ — berkilau bergantian, berputar 360° saat ganti model.</td></tr><tr><td><b>GPT</b></td><td>Simpul heksagonal — berputar lambat, berdenyut saat bekerja.</td></tr><tr><td><b>API Sendiri</b></td><td>Kurung { } — berkedip seperti kursor kode saat bekerja.</td></tr></table>
+<p><b>Aturan logo:</b> logo berubah sesuai model terpilih (flip 360° saat ganti) · berdenyut saat model bekerja · diam saat idle · tidak pernah menutupi teks input · warna logo ikut aksen tema.</p>
+<h2>Cara pakai di prototipe</h2>
+<p>Pilih <b>Tema</b> (14) → otomatis mengatur ambient + tepi + logo. Atau ubah manual: dropdown Ambient / Tepi / Model, slider Intensitas, tombol “Agent bekerja” (semua animasi bereaksi), Pause, dan Reduced motion.</p>
+<p><b>Performa:</b> 1 canvas ambient (maks ~130 partikel) + 1 canvas tepi (maks ~40 partikel) · requestAnimationFrame tunggal · pause otomatis saat tab tersembunyi · tanpa WebGL, cukup 2D canvas — ringan di Mac M3.</p>
+</div>
+
+<div class="page">
+ <div class="mock" style="background:#070a14;color:#eaf2ff">
+  <div class="mside" style="background:rgba(7,10,20,.93)">
+   <div style="font-weight:900;font-size:18px">Hae<span style="background:#ffd94d;color:#070a14;padding:2px 8px;border-radius:6px">Muse</span></div>
+   <div class="macct"><div class="mava" style="background:#ffd94d;color:#070a14">C</div><div><b>Muse Ceo · 63%</b><br><small>● Bekerja</small><div class="mq"><i style="width:63%;background:#ffd94d"></i></div></div></div>
+   <div class="macct"><div class="mava" style="background:#5db8ff;color:#070a14">A</div><div><b>Muse Axiom · 41%</b><br><small>○ Diam</small><div class="mq"><i style="width:41%;background:#ffd94d"></i></div></div></div>
+  </div>
+  <div class="mmain" style="background:rgba(13,20,38,.88)">
+   <div class="mbub" style="border:1.5px solid rgba(255,217,77,.35)">Halo! Ini tema <b>Badai Petir</b>.</div>
+   <div class="mbub me" style="background:#ffd94d;color:#070a14">Animasi ambient + tepi bar + logo berdenyut.</div>
+   <div class="mbar" style="border:2px solid rgba(255,217,77,.35)"><span style="color:#ffd94d;font-size:20px">✦</span> <span style="flex:1;opacity:.7">Tulis pesan…</span> <span style="background:#ffd94d;color:#070a14;border-radius:50%;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center">➤</span></div>
+   <div style="font-size:11px;opacity:.75;margin-top:6px">Tepi: Petir Merambat · Ambient: Badai Petir · Logo: Muse</div>
+  </div>
+ </div>
+ <h2>Badai Petir <span class="tag">THUNDERSTORM · GELAP</span></h2>
+ <p>Langit gelap, kilat menyambar, hujan deras — paling dramatis.</p>
+ <div class="pal"><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#070a14;border:1px solid #999;vertical-align:-2px"></span> #070a14 Latar</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:rgba(13,20,38,.88);border:1px solid #999;vertical-align:-2px"></span> rgba(13,20,38,.88) Panel</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#ffd94d;border:1px solid #999;vertical-align:-2px"></span> #ffd94d Aksen</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#5db8ff;border:1px solid #999;vertical-align:-2px"></span> #5db8ff Aksen 2</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#eaf2ff;border:1px solid #999;vertical-align:-2px"></span> #eaf2ff Teks</div></div>
+ <p><b>Animasi:</b> Kilat menyambar acak tiap 4–9 dtk (flash 120ms + 2 gema); hujan 130 partikel turun 420 px/dtk. Saat agent bekerja: kilat 2× lebih sering + hujan lebih deras. Tepi: garis petir merambat di atas bar.</p>
+</div>
+<div class="page">
+ <div class="mock" style="background:#0a1210;color:#eafaf2">
+  <div class="mside" style="background:rgba(10,18,16,.93)">
+   <div style="font-weight:900;font-size:18px">Hae<span style="background:#7fd4ff;color:#0a1210;padding:2px 8px;border-radius:6px">Muse</span></div>
+   <div class="macct"><div class="mava" style="background:#7fd4ff;color:#0a1210">C</div><div><b>Muse Ceo · 63%</b><br><small>● Bekerja</small><div class="mq"><i style="width:63%;background:#7fd4ff"></i></div></div></div>
+   <div class="macct"><div class="mava" style="background:#4d9e7a;color:#0a1210">A</div><div><b>Muse Axiom · 41%</b><br><small>○ Diam</small><div class="mq"><i style="width:41%;background:#7fd4ff"></i></div></div></div>
+  </div>
+  <div class="mmain" style="background:rgba(16,28,24,.88)">
+   <div class="mbub" style="border:1.5px solid rgba(127,212,255,.30)">Halo! Ini tema <b>Hujan Rintik</b>.</div>
+   <div class="mbub me" style="background:#7fd4ff;color:#0a1210">Animasi ambient + tepi bar + logo berdenyut.</div>
+   <div class="mbar" style="border:2px solid rgba(127,212,255,.30)"><span style="color:#7fd4ff;font-size:20px">✦</span> <span style="flex:1;opacity:.7">Tulis pesan…</span> <span style="background:#7fd4ff;color:#0a1210;border-radius:50%;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center">➤</span></div>
+   <div style="font-size:11px;opacity:.75;margin-top:6px">Tepi: Embun · Ambient: Hujan · Logo: Gemini</div>
+  </div>
+ </div>
+ <h2>Hujan Rintik <span class="tag">RAIN · GELAP</span></h2>
+ <p>Hujan tenang di kaca jendela — paling fokus.</p>
+ <div class="pal"><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#0a1210;border:1px solid #999;vertical-align:-2px"></span> #0a1210 Latar</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:rgba(16,28,24,.88);border:1px solid #999;vertical-align:-2px"></span> rgba(16,28,24,.88) Panel</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#7fd4ff;border:1px solid #999;vertical-align:-2px"></span> #7fd4ff Aksen</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#4d9e7a;border:1px solid #999;vertical-align:-2px"></span> #4d9e7a Aksen 2</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#eafaf2;border:1px solid #999;vertical-align:-2px"></span> #eafaf2 Teks</div></div>
+ <p><b>Animasi:</b> Hujan 110 partikel turun 300 px/dtk + riak kecil di 'kaca'. Saat agent bekerja: hujan lebih deras. Tepi: embun mengembun & meluncur pelan.</p>
+</div>
+<div class="page">
+ <div class="mock" style="background:#eef4fb;color:#16283e">
+  <div class="mside" style="background:rgba(238,244,251,.96)">
+   <div style="font-weight:900;font-size:18px">Hae<span style="background:#4d8fd1;color:#ffffff;padding:2px 8px;border-radius:6px">Muse</span></div>
+   <div class="macct"><div class="mava" style="background:#4d8fd1;color:#ffffff">C</div><div><b>Muse Ceo · 63%</b><br><small>● Bekerja</small><div class="mq"><i style="width:63%;background:#4d8fd1"></i></div></div></div>
+   <div class="macct"><div class="mava" style="background:#9ecfeb;color:#ffffff">A</div><div><b>Muse Axiom · 41%</b><br><small>○ Diam</small><div class="mq"><i style="width:41%;background:#4d8fd1"></i></div></div></div>
+  </div>
+  <div class="mmain" style="background:rgba(255,255,255,.9)">
+   <div class="mbub" style="border:1.5px solid rgba(77,143,209,.35)">Halo! Ini tema <b>Salju Tenang</b>.</div>
+   <div class="mbub me" style="background:#4d8fd1;color:#ffffff">Animasi ambient + tepi bar + logo berdenyut.</div>
+   <div class="mbar" style="border:2px solid rgba(77,143,209,.35)"><span style="color:#4d8fd1;font-size:20px">✦</span> <span style="flex:1;opacity:.7">Tulis pesan…</span> <span style="background:#4d8fd1;color:#ffffff;border-radius:50%;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center">➤</span></div>
+   <div style="font-size:11px;opacity:.75;margin-top:6px">Tepi: Es Beku (Frost) · Ambient: Salju · Logo: Claude</div>
+  </div>
+ </div>
+ <h2>Salju Tenang <span class="tag">SNOW · TERANG</span></h2>
+ <p>Salju turun pelan di pagi terang — paling adem.</p>
+ <div class="pal"><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#eef4fb;border:1px solid #999;vertical-align:-2px"></span> #eef4fb Latar</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:rgba(255,255,255,.9);border:1px solid #999;vertical-align:-2px"></span> rgba(255,255,255,.9) Panel</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#4d8fd1;border:1px solid #999;vertical-align:-2px"></span> #4d8fd1 Aksen</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#9ecfeb;border:1px solid #999;vertical-align:-2px"></span> #9ecfeb Aksen 2</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#16283e;border:1px solid #999;vertical-align:-2px"></span> #16283e Teks</div></div>
+ <p><b>Animasi:</b> Salju 90 keping turun 25 px/dtk, bergoyang sinus. Saat agent bekerja: salju lebih rapat. Tepi: kristal es merambat dari sudut seperti kaca membeku.</p>
+</div>
+<div class="page">
+ <div class="mock" style="background:#140a06;color:#fff3e6">
+  <div class="mside" style="background:rgba(20,10,6,.93)">
+   <div style="font-weight:900;font-size:18px">Hae<span style="background:#ff9a3c;color:#140a06;padding:2px 8px;border-radius:6px">Muse</span></div>
+   <div class="macct"><div class="mava" style="background:#ff9a3c;color:#140a06">C</div><div><b>Muse Ceo · 63%</b><br><small>● Bekerja</small><div class="mq"><i style="width:63%;background:#ff9a3c"></i></div></div></div>
+   <div class="macct"><div class="mava" style="background:#ff5c1f;color:#140a06">A</div><div><b>Muse Axiom · 41%</b><br><small>○ Diam</small><div class="mq"><i style="width:41%;background:#ff9a3c"></i></div></div></div>
+  </div>
+  <div class="mmain" style="background:rgba(30,16,10,.88)">
+   <div class="mbub" style="border:1.5px solid rgba(255,154,60,.35)">Halo! Ini tema <b>Api Unggun</b>.</div>
+   <div class="mbub me" style="background:#ff9a3c;color:#140a06">Animasi ambient + tepi bar + logo berdenyut.</div>
+   <div class="mbar" style="border:2px solid rgba(255,154,60,.35)"><span style="color:#ff9a3c;font-size:20px">✦</span> <span style="flex:1;opacity:.7">Tulis pesan…</span> <span style="background:#ff9a3c;color:#140a06;border-radius:50%;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center">➤</span></div>
+   <div style="font-size:11px;opacity:.75;margin-top:6px">Tepi: Api Membara · Ambient: Api / Bara · Logo: GPT</div>
+  </div>
+ </div>
+ <h2>Api Unggun <span class="tag">FIRE · GELAP</span></h2>
+ <p>Bara oranye naik pelan dari bawah — paling hangat.</p>
+ <div class="pal"><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#140a06;border:1px solid #999;vertical-align:-2px"></span> #140a06 Latar</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:rgba(30,16,10,.88);border:1px solid #999;vertical-align:-2px"></span> rgba(30,16,10,.88) Panel</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#ff9a3c;border:1px solid #999;vertical-align:-2px"></span> #ff9a3c Aksen</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#ff5c1f;border:1px solid #999;vertical-align:-2px"></span> #ff5c1f Aksen 2</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#fff3e6;border:1px solid #999;vertical-align:-2px"></span> #fff3e6 Teks</div></div>
+ <p><b>Animasi:</b> Bara 70 partikel naik 60 px/dtk, berkedip; nyala bawah berdenyut 1 siklus/6 dtk. Saat agent bekerja: api membesar + bara lebih banyak. Tepi: bara naik di sepanjang tepi bar.</p>
+</div>
+<div class="page">
+ <div class="mock" style="background:#f6f1e7;color:#2c2113">
+  <div class="mside" style="background:rgba(246,241,231,.96)">
+   <div style="font-weight:900;font-size:18px">Hae<span style="background:#c2703d;color:#ffffff;padding:2px 8px;border-radius:6px">Muse</span></div>
+   <div class="macct"><div class="mava" style="background:#c2703d;color:#ffffff">C</div><div><b>Muse Ceo · 63%</b><br><small>● Bekerja</small><div class="mq"><i style="width:63%;background:#c2703d"></i></div></div></div>
+   <div class="macct"><div class="mava" style="background:#7a9e4d;color:#ffffff">A</div><div><b>Muse Axiom · 41%</b><br><small>○ Diam</small><div class="mq"><i style="width:41%;background:#c2703d"></i></div></div></div>
+  </div>
+  <div class="mmain" style="background:rgba(255,255,255,.88)">
+   <div class="mbub" style="border:1.5px solid rgba(194,112,61,.35)">Halo! Ini tema <b>Daun Gugur</b>.</div>
+   <div class="mbub me" style="background:#c2703d;color:#ffffff">Animasi ambient + tepi bar + logo berdenyut.</div>
+   <div class="mbar" style="border:2px solid rgba(194,112,61,.35)"><span style="color:#c2703d;font-size:20px">✦</span> <span style="flex:1;opacity:.7">Tulis pesan…</span> <span style="background:#c2703d;color:#ffffff;border-radius:50%;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center">➤</span></div>
+   <div style="font-size:11px;opacity:.75;margin-top:6px">Tepi: Gelombang · Ambient: Daun Gugur · Logo: API Sendiri</div>
+  </div>
+ </div>
+ <h2>Daun Gugur <span class="tag">LEAVES · TERANG</span></h2>
+ <p>Daun oranye jatuh berputar di taman — paling santai.</p>
+ <div class="pal"><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#f6f1e7;border:1px solid #999;vertical-align:-2px"></span> #f6f1e7 Latar</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:rgba(255,255,255,.88);border:1px solid #999;vertical-align:-2px"></span> rgba(255,255,255,.88) Panel</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#c2703d;border:1px solid #999;vertical-align:-2px"></span> #c2703d Aksen</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#7a9e4d;border:1px solid #999;vertical-align:-2px"></span> #7a9e4d Aksen 2</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#2c2113;border:1px solid #999;vertical-align:-2px"></span> #2c2113 Teks</div></div>
+ <p><b>Animasi:</b> Daun 40 helai jatuh 35 px/dtk sambil berputar. Saat agent bekerja: angin bertiup, daun lebih cepat. Tepi: garis gelombang lembut.</p>
+</div>
+<div class="page">
+ <div class="mock" style="background:#e8f6fb;color:#12303f">
+  <div class="mside" style="background:rgba(232,246,251,.96)">
+   <div style="font-weight:900;font-size:18px">Hae<span style="background:#2fa8c9;color:#ffffff;padding:2px 8px;border-radius:6px">Muse</span></div>
+   <div class="macct"><div class="mava" style="background:#2fa8c9;color:#ffffff">C</div><div><b>Muse Ceo · 63%</b><br><small>● Bekerja</small><div class="mq"><i style="width:63%;background:#2fa8c9"></i></div></div></div>
+   <div class="macct"><div class="mava" style="background:#7fd4e8;color:#ffffff">A</div><div><b>Muse Axiom · 41%</b><br><small>○ Diam</small><div class="mq"><i style="width:41%;background:#2fa8c9"></i></div></div></div>
+  </div>
+  <div class="mmain" style="background:rgba(255,255,255,.88)">
+   <div class="mbub" style="border:1.5px solid rgba(47,168,201,.35)">Halo! Ini tema <b>Gelembung</b>.</div>
+   <div class="mbub me" style="background:#2fa8c9;color:#ffffff">Animasi ambient + tepi bar + logo berdenyut.</div>
+   <div class="mbar" style="border:2px solid rgba(47,168,201,.35)"><span style="color:#2fa8c9;font-size:20px">✦</span> <span style="flex:1;opacity:.7">Tulis pesan…</span> <span style="background:#2fa8c9;color:#ffffff;border-radius:50%;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center">➤</span></div>
+   <div style="font-size:11px;opacity:.75;margin-top:6px">Tepi: Gelombang · Ambient: Gelembung · Logo: Gemini</div>
+  </div>
+ </div>
+ <h2>Gelembung <span class="tag">BUBBLES · TERANG</span></h2>
+ <p>Gelembung naik di air biru muda — paling ringan.</p>
+ <div class="pal"><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#e8f6fb;border:1px solid #999;vertical-align:-2px"></span> #e8f6fb Latar</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:rgba(255,255,255,.88);border:1px solid #999;vertical-align:-2px"></span> rgba(255,255,255,.88) Panel</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#2fa8c9;border:1px solid #999;vertical-align:-2px"></span> #2fa8c9 Aksen</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#7fd4e8;border:1px solid #999;vertical-align:-2px"></span> #7fd4e8 Aksen 2</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#12303f;border:1px solid #999;vertical-align:-2px"></span> #12303f Teks</div></div>
+ <p><b>Animasi:</b> Gelembung 60 naik 30 px/dtk, bergoyang. Saat agent bekerja: gelembung lebih banyak + lebih cepat. Tepi: garis gelombang air.</p>
+</div>
+<div class="page">
+ <div class="mock" style="background:#0a120b;color:#eefbe8">
+  <div class="mside" style="background:rgba(10,18,11,.93)">
+   <div style="font-weight:900;font-size:18px">Hae<span style="background:#d8ff7a;color:#0a120b;padding:2px 8px;border-radius:6px">Muse</span></div>
+   <div class="macct"><div class="mava" style="background:#d8ff7a;color:#0a120b">C</div><div><b>Muse Ceo · 63%</b><br><small>● Bekerja</small><div class="mq"><i style="width:63%;background:#d8ff7a"></i></div></div></div>
+   <div class="macct"><div class="mava" style="background:#5da85a;color:#0a120b">A</div><div><b>Muse Axiom · 41%</b><br><small>○ Diam</small><div class="mq"><i style="width:41%;background:#d8ff7a"></i></div></div></div>
+  </div>
+  <div class="mmain" style="background:rgba(16,26,15,.88)">
+   <div class="mbub" style="border:1.5px solid rgba(216,255,122,.30)">Halo! Ini tema <b>Kunang-Kunang</b>.</div>
+   <div class="mbub me" style="background:#d8ff7a;color:#0a120b">Animasi ambient + tepi bar + logo berdenyut.</div>
+   <div class="mbar" style="border:2px solid rgba(216,255,122,.30)"><span style="color:#d8ff7a;font-size:20px">✦</span> <span style="flex:1;opacity:.7">Tulis pesan…</span> <span style="background:#d8ff7a;color:#0a120b;border-radius:50%;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center">➤</span></div>
+   <div style="font-size:11px;opacity:.75;margin-top:6px">Tepi: Neon · Ambient: Kunang-Kunang · Logo: Muse</div>
+  </div>
+ </div>
+ <h2>Kunang-Kunang <span class="tag">FIREFLIES · GELAP</span></h2>
+ <p>Kunang-kunang berkelip di malam hutan — paling magis.</p>
+ <div class="pal"><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#0a120b;border:1px solid #999;vertical-align:-2px"></span> #0a120b Latar</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:rgba(16,26,15,.88);border:1px solid #999;vertical-align:-2px"></span> rgba(16,26,15,.88) Panel</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#d8ff7a;border:1px solid #999;vertical-align:-2px"></span> #d8ff7a Aksen</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#5da85a;border:1px solid #999;vertical-align:-2px"></span> #5da85a Aksen 2</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#eefbe8;border:1px solid #999;vertical-align:-2px"></span> #eefbe8 Teks</div></div>
+ <p><b>Animasi:</b> Kunang 45 berkelip sinus, melayang pelan. Saat agent bekerja: kelip lebih cepat + lebih terang. Tepi: garis neon hijau berdenyut.</p>
+</div>
+<div class="page">
+ <div class="mock" style="background:#070b16;color:#eaf7ff">
+  <div class="mside" style="background:rgba(7,11,22,.93)">
+   <div style="font-weight:900;font-size:18px">Hae<span style="background:#5ce6b8;color:#070b16;padding:2px 8px;border-radius:6px">Muse</span></div>
+   <div class="macct"><div class="mava" style="background:#5ce6b8;color:#070b16">C</div><div><b>Muse Ceo · 63%</b><br><small>● Bekerja</small><div class="mq"><i style="width:63%;background:#5ce6b8"></i></div></div></div>
+   <div class="macct"><div class="mava" style="background:#a78bfa;color:#070b16">A</div><div><b>Muse Axiom · 41%</b><br><small>○ Diam</small><div class="mq"><i style="width:41%;background:#5ce6b8"></i></div></div></div>
+  </div>
+  <div class="mmain" style="background:rgba(12,18,34,.88)">
+   <div class="mbub" style="border:1.5px solid rgba(92,230,184,.30)">Halo! Ini tema <b>Aurora</b>.</div>
+   <div class="mbub me" style="background:#5ce6b8;color:#070b16">Animasi ambient + tepi bar + logo berdenyut.</div>
+   <div class="mbar" style="border:2px solid rgba(92,230,184,.30)"><span style="color:#5ce6b8;font-size:20px">✦</span> <span style="flex:1;opacity:.7">Tulis pesan…</span> <span style="background:#5ce6b8;color:#070b16;border-radius:50%;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center">➤</span></div>
+   <div style="font-size:11px;opacity:.75;margin-top:6px">Tepi: Gelombang · Ambient: Aurora · Logo: Claude</div>
+  </div>
+ </div>
+ <h2>Aurora <span class="tag">AURORA · GELAP</span></h2>
+ <p>Pita cahaya hijau-ungu melengkung pelan — paling megah.</p>
+ <div class="pal"><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#070b16;border:1px solid #999;vertical-align:-2px"></span> #070b16 Latar</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:rgba(12,18,34,.88);border:1px solid #999;vertical-align:-2px"></span> rgba(12,18,34,.88) Panel</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#5ce6b8;border:1px solid #999;vertical-align:-2px"></span> #5ce6b8 Aksen</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#a78bfa;border:1px solid #999;vertical-align:-2px"></span> #a78bfa Aksen 2</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#eaf7ff;border:1px solid #999;vertical-align:-2px"></span> #eaf7ff Teks</div></div>
+ <p><b>Animasi:</b> 2 pita aurora bergelombang 1 siklus/12 dtk. Saat agent bekerja: pita lebih terang + bergerak lebih cepat. Tepi: garis gelombang aurora.</p>
+</div>
+<div class="page">
+ <div class="mock" style="background:#fdf2f5;color:#3a1f2a">
+  <div class="mside" style="background:rgba(253,242,245,.96)">
+   <div style="font-weight:900;font-size:18px">Hae<span style="background:#f27ba7;color:#ffffff;padding:2px 8px;border-radius:6px">Muse</span></div>
+   <div class="macct"><div class="mava" style="background:#f27ba7;color:#ffffff">C</div><div><b>Muse Ceo · 63%</b><br><small>● Bekerja</small><div class="mq"><i style="width:63%;background:#f27ba7"></i></div></div></div>
+   <div class="macct"><div class="mava" style="background:#f9b8cd;color:#ffffff">A</div><div><b>Muse Axiom · 41%</b><br><small>○ Diam</small><div class="mq"><i style="width:41%;background:#f27ba7"></i></div></div></div>
+  </div>
+  <div class="mmain" style="background:rgba(255,255,255,.9)">
+   <div class="mbub" style="border:1.5px solid rgba(242,123,167,.35)">Halo! Ini tema <b>Sakura</b>.</div>
+   <div class="mbub me" style="background:#f27ba7;color:#ffffff">Animasi ambient + tepi bar + logo berdenyut.</div>
+   <div class="mbar" style="border:2px solid rgba(242,123,167,.35)"><span style="color:#f27ba7;font-size:20px">✦</span> <span style="flex:1;opacity:.7">Tulis pesan…</span> <span style="background:#f27ba7;color:#ffffff;border-radius:50%;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center">➤</span></div>
+   <div style="font-size:11px;opacity:.75;margin-top:6px">Tepi: Embun · Ambient: Kelopak Sakura · Logo: Gemini</div>
+  </div>
+ </div>
+ <h2>Sakura <span class="tag">PETALS · TERANG</span></h2>
+ <p>Kelopak pink jatuh pelan — paling lembut.</p>
+ <div class="pal"><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#fdf2f5;border:1px solid #999;vertical-align:-2px"></span> #fdf2f5 Latar</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:rgba(255,255,255,.9);border:1px solid #999;vertical-align:-2px"></span> rgba(255,255,255,.9) Panel</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#f27ba7;border:1px solid #999;vertical-align:-2px"></span> #f27ba7 Aksen</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#f9b8cd;border:1px solid #999;vertical-align:-2px"></span> #f9b8cd Aksen 2</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#3a1f2a;border:1px solid #999;vertical-align:-2px"></span> #3a1f2a Teks</div></div>
+ <p><b>Animasi:</b> Kelopak 45 jatuh 22 px/dtk, berputar pelan. Saat agent bekerja: kelopak lebih banyak. Tepi: embun pink meluncur.</p>
+</div>
+<div class="page">
+ <div class="mock" style="background:#05070f;color:#eef2ff">
+  <div class="mside" style="background:rgba(5,7,15,.93)">
+   <div style="font-weight:900;font-size:18px">Hae<span style="background:#ffd86b;color:#05070f;padding:2px 8px;border-radius:6px">Muse</span></div>
+   <div class="macct"><div class="mava" style="background:#ffd86b;color:#05070f">C</div><div><b>Muse Ceo · 63%</b><br><small>● Bekerja</small><div class="mq"><i style="width:63%;background:#ffd86b"></i></div></div></div>
+   <div class="macct"><div class="mava" style="background:#9db8ff;color:#05070f">A</div><div><b>Muse Axiom · 41%</b><br><small>○ Diam</small><div class="mq"><i style="width:41%;background:#ffd86b"></i></div></div></div>
+  </div>
+  <div class="mmain" style="background:rgba(10,14,26,.88)">
+   <div class="mbub" style="border:1.5px solid rgba(157,184,255,.30)">Halo! Ini tema <b>Langit Bintang</b>.</div>
+   <div class="mbub me" style="background:#ffd86b;color:#05070f">Animasi ambient + tepi bar + logo berdenyut.</div>
+   <div class="mbar" style="border:2px solid rgba(157,184,255,.30)"><span style="color:#ffd86b;font-size:20px">✦</span> <span style="flex:1;opacity:.7">Tulis pesan…</span> <span style="background:#ffd86b;color:#05070f;border-radius:50%;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center">➤</span></div>
+   <div style="font-size:11px;opacity:.75;margin-top:6px">Tepi: Neon · Ambient: Langit Bintang · Logo: GPT</div>
+  </div>
+ </div>
+ <h2>Langit Bintang <span class="tag">STARFIELD · GELAP</span></h2>
+ <p>Bintang berkelip + meteor sesekali — paling luas.</p>
+ <div class="pal"><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#05070f;border:1px solid #999;vertical-align:-2px"></span> #05070f Latar</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:rgba(10,14,26,.88);border:1px solid #999;vertical-align:-2px"></span> rgba(10,14,26,.88) Panel</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#ffd86b;border:1px solid #999;vertical-align:-2px"></span> #ffd86b Aksen</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#9db8ff;border:1px solid #999;vertical-align:-2px"></span> #9db8ff Aksen 2</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#eef2ff;border:1px solid #999;vertical-align:-2px"></span> #eef2ff Teks</div></div>
+ <p><b>Animasi:</b> Bintang 120 berkelip sinus; meteor 1×/14 dtk. Saat agent bekerja: meteor lebih sering. Tepi: garis neon biru berdenyut.</p>
+</div>
+<div class="page">
+ <div class="mock" style="background:#eaf3f8;color:#12293d">
+  <div class="mside" style="background:rgba(234,243,248,.96)">
+   <div style="font-weight:900;font-size:18px">Hae<span style="background:#5db8e8;color:#ffffff;padding:2px 8px;border-radius:6px">Muse</span></div>
+   <div class="macct"><div class="mava" style="background:#5db8e8;color:#ffffff">C</div><div><b>Muse Ceo · 63%</b><br><small>● Bekerja</small><div class="mq"><i style="width:63%;background:#5db8e8"></i></div></div></div>
+   <div class="macct"><div class="mava" style="background:#bfe6f7;color:#ffffff">A</div><div><b>Muse Axiom · 41%</b><br><small>○ Diam</small><div class="mq"><i style="width:41%;background:#5db8e8"></i></div></div></div>
+  </div>
+  <div class="mmain" style="background:rgba(255,255,255,.9)">
+   <div class="mbub" style="border:1.5px solid rgba(93,184,232,.35)">Halo! Ini tema <b>Es Beku</b>.</div>
+   <div class="mbub me" style="background:#5db8e8;color:#ffffff">Animasi ambient + tepi bar + logo berdenyut.</div>
+   <div class="mbar" style="border:2px solid rgba(93,184,232,.35)"><span style="color:#5db8e8;font-size:20px">✦</span> <span style="flex:1;opacity:.7">Tulis pesan…</span> <span style="background:#5db8e8;color:#ffffff;border-radius:50%;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center">➤</span></div>
+   <div style="font-size:11px;opacity:.75;margin-top:6px">Tepi: Es Beku (Frost) · Ambient: Salju · Logo: Claude</div>
+  </div>
+ </div>
+ <h2>Es Beku <span class="tag">FROST · TERANG</span></h2>
+ <p>Kaca membeku: kristal es merambat dari sudut — paling dingin.</p>
+ <div class="pal"><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#eaf3f8;border:1px solid #999;vertical-align:-2px"></span> #eaf3f8 Latar</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:rgba(255,255,255,.9);border:1px solid #999;vertical-align:-2px"></span> rgba(255,255,255,.9) Panel</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#5db8e8;border:1px solid #999;vertical-align:-2px"></span> #5db8e8 Aksen</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#bfe6f7;border:1px solid #999;vertical-align:-2px"></span> #bfe6f7 Aksen 2</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#12293d;border:1px solid #999;vertical-align:-2px"></span> #12293d Teks</div></div>
+ <p><b>Animasi:</b> Salju 60 keping + kristal es tumbuh dari sudut tepi bar (0→penuh dalam 20 dtk, lalu diam). Saat agent bekerja: kristal berkilau. Tepi: FROST — kristal es merambat + garis bergelombang biru-putih.</p>
+</div>
+<div class="page">
+ <div class="mock" style="background:#0c0616;color:#f6ecff">
+  <div class="mside" style="background:rgba(12,6,22,.93)">
+   <div style="font-weight:900;font-size:18px">Hae<span style="background:#ff5ce1;color:#0c0616;padding:2px 8px;border-radius:6px">Muse</span></div>
+   <div class="macct"><div class="mava" style="background:#ff5ce1;color:#0c0616">C</div><div><b>Muse Ceo · 63%</b><br><small>● Bekerja</small><div class="mq"><i style="width:63%;background:#ff5ce1"></i></div></div></div>
+   <div class="macct"><div class="mava" style="background:#22d3ee;color:#0c0616">A</div><div><b>Muse Axiom · 41%</b><br><small>○ Diam</small><div class="mq"><i style="width:41%;background:#ff5ce1"></i></div></div></div>
+  </div>
+  <div class="mmain" style="background:rgba(22,10,34,.88)">
+   <div class="mbub" style="border:1.5px solid rgba(255,92,225,.35)">Halo! Ini tema <b>Neon Malam</b>.</div>
+   <div class="mbub me" style="background:#ff5ce1;color:#0c0616">Animasi ambient + tepi bar + logo berdenyut.</div>
+   <div class="mbar" style="border:2px solid rgba(255,92,225,.35)"><span style="color:#ff5ce1;font-size:20px">✦</span> <span style="flex:1;opacity:.7">Tulis pesan…</span> <span style="background:#ff5ce1;color:#0c0616;border-radius:50%;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center">➤</span></div>
+   <div style="font-size:11px;opacity:.75;margin-top:6px">Tepi: Neon · Ambient: Hujan · Logo: API Sendiri</div>
+  </div>
+ </div>
+ <h2>Neon Malam <span class="tag">NEON · GELAP</span></h2>
+ <p>Kota neon pink-cyan di malam hujan — paling hidup.</p>
+ <div class="pal"><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#0c0616;border:1px solid #999;vertical-align:-2px"></span> #0c0616 Latar</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:rgba(22,10,34,.88);border:1px solid #999;vertical-align:-2px"></span> rgba(22,10,34,.88) Panel</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#ff5ce1;border:1px solid #999;vertical-align:-2px"></span> #ff5ce1 Aksen</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#22d3ee;border:1px solid #999;vertical-align:-2px"></span> #22d3ee Aksen 2</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#f6ecff;border:1px solid #999;vertical-align:-2px"></span> #f6ecff Teks</div></div>
+ <p><b>Animasi:</b> Hujan neon 90 partikel + pantulan pink/cyan. Saat agent bekerja: neon lebih terang. Tepi: garis neon pink-cyan berdenyut.</p>
+</div>
+<div class="page">
+ <div class="mock" style="background:#f0f7ee;color:#1d2f1a">
+  <div class="mside" style="background:rgba(240,247,238,.96)">
+   <div style="font-weight:900;font-size:18px">Hae<span style="background:#58a05c;color:#ffffff;padding:2px 8px;border-radius:6px">Muse</span></div>
+   <div class="macct"><div class="mava" style="background:#58a05c;color:#ffffff">C</div><div><b>Muse Ceo · 63%</b><br><small>● Bekerja</small><div class="mq"><i style="width:63%;background:#58a05c"></i></div></div></div>
+   <div class="macct"><div class="mava" style="background:#a8d8a0;color:#ffffff">A</div><div><b>Muse Axiom · 41%</b><br><small>○ Diam</small><div class="mq"><i style="width:41%;background:#58a05c"></i></div></div></div>
+  </div>
+  <div class="mmain" style="background:rgba(255,255,255,.9)">
+   <div class="mbub" style="border:1.5px solid rgba(88,160,92,.35)">Halo! Ini tema <b>Embun Pagi</b>.</div>
+   <div class="mbub me" style="background:#58a05c;color:#ffffff">Animasi ambient + tepi bar + logo berdenyut.</div>
+   <div class="mbar" style="border:2px solid rgba(88,160,92,.35)"><span style="color:#58a05c;font-size:20px">✦</span> <span style="flex:1;opacity:.7">Tulis pesan…</span> <span style="background:#58a05c;color:#ffffff;border-radius:50%;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center">➤</span></div>
+   <div style="font-size:11px;opacity:.75;margin-top:6px">Tepi: Embun · Ambient: Daun Gugur · Logo: Muse</div>
+  </div>
+ </div>
+ <h2>Embun Pagi <span class="tag">DEW · TERANG</span></h2>
+ <p>Embun di daun pagi — paling segar.</p>
+ <div class="pal"><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#f0f7ee;border:1px solid #999;vertical-align:-2px"></span> #f0f7ee Latar</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:rgba(255,255,255,.9);border:1px solid #999;vertical-align:-2px"></span> rgba(255,255,255,.9) Panel</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#58a05c;border:1px solid #999;vertical-align:-2px"></span> #58a05c Aksen</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#a8d8a0;border:1px solid #999;vertical-align:-2px"></span> #a8d8a0 Aksen 2</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#1d2f1a;border:1px solid #999;vertical-align:-2px"></span> #1d2f1a Teks</div></div>
+ <p><b>Animasi:</b> Daun 25 helai + tetes embun meluncur di tepi. Saat agent bekerja: embun menetes lebih cepat. Tepi: tetes embun mengembun & meluncur.</p>
+</div>
+<div class="page">
+ <div class="mock" style="background:#120505;color:#ffeee6">
+  <div class="mside" style="background:rgba(18,5,5,.93)">
+   <div style="font-weight:900;font-size:18px">Hae<span style="background:#ff6b2c;color:#120505;padding:2px 8px;border-radius:6px">Muse</span></div>
+   <div class="macct"><div class="mava" style="background:#ff6b2c;color:#120505">C</div><div><b>Muse Ceo · 63%</b><br><small>● Bekerja</small><div class="mq"><i style="width:63%;background:#ff6b2c"></i></div></div></div>
+   <div class="macct"><div class="mava" style="background:#ffb03c;color:#120505">A</div><div><b>Muse Axiom · 41%</b><br><small>○ Diam</small><div class="mq"><i style="width:41%;background:#ff6b2c"></i></div></div></div>
+  </div>
+  <div class="mmain" style="background:rgba(28,10,8,.88)">
+   <div class="mbub" style="border:1.5px solid rgba(255,107,44,.35)">Halo! Ini tema <b>Magma</b>.</div>
+   <div class="mbub me" style="background:#ff6b2c;color:#120505">Animasi ambient + tepi bar + logo berdenyut.</div>
+   <div class="mbar" style="border:2px solid rgba(255,107,44,.35)"><span style="color:#ff6b2c;font-size:20px">✦</span> <span style="flex:1;opacity:.7">Tulis pesan…</span> <span style="background:#ff6b2c;color:#120505;border-radius:50%;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center">➤</span></div>
+   <div style="font-size:11px;opacity:.75;margin-top:6px">Tepi: Api Membara · Ambient: Api / Bara · Logo: GPT</div>
+  </div>
+ </div>
+ <h2>Magma <span class="tag">MAGMA · GELAP</span></h2>
+ <p>Lava mengalir pelan + percikan api — paling berenergi.</p>
+ <div class="pal"><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#120505;border:1px solid #999;vertical-align:-2px"></span> #120505 Latar</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:rgba(28,10,8,.88);border:1px solid #999;vertical-align:-2px"></span> rgba(28,10,8,.88) Panel</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#ff6b2c;border:1px solid #999;vertical-align:-2px"></span> #ff6b2c Aksen</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#ffb03c;border:1px solid #999;vertical-align:-2px"></span> #ffb03c Aksen 2</div><div><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:#ffeee6;border:1px solid #999;vertical-align:-2px"></span> #ffeee6 Teks</div></div>
+ <p><b>Animasi:</b> Bara 90 naik 80 px/dtk + aliran lava berdenyut di bawah. Saat agent bekerja: lava lebih terang + bara 2×. Tepi: bara naik di tepi bar.</p>
+</div>
+</body></html>

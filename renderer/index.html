@@ -2,11 +2,17 @@
 <html lang="id">
 <head>
 <meta charset="UTF-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: file: blob:; media-src 'self' data: file: blob:" />
 <title>HaeMuse</title>
 <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+<div id="bg-layer" aria-hidden="true">
+  <img id="live-wp-img" class="hidden" alt="" />
+  <video id="live-wp-video" class="hidden" autoplay loop muted playsinline></video>
+  <canvas id="bg-canvas"></canvas>
+  <div id="bg-veil"></div>
+</div>
 <div id="app">
   <!-- ============ SIDEBAR ============ -->
   <aside id="sidebar">
@@ -25,12 +31,21 @@
       </button>
     </div>
 
-    <button id="nav-chat-utama" class="nav-item" title="Chat bersama: tulis sekali, Muse pilihanmu yang membaca & membalas">
+    <button id="nav-chat-utama" class="nav-item" title="Chat bersama lintas provider: Akun Web + Akun API">
       <span class="nav-icon" data-icon="chat"></span>
       <span class="nav-text">
         <span class="nav-name" data-i18n="chatUtama">Chat Utama</span>
-        <span class="nav-sub" data-i18n="chatUtamaSub">Satu chat buat Muse pilihanmu</span>
+        <span class="nav-sub" data-i18n="chatUtamaSub">Satu ruang buat semua akunmu</span>
       </span>
+    </button>
+
+    <button id="nav-dashboard" class="nav-item" title="Dashboard kuota, monitor aktivitas 7 hari, Auto Approve & Automasi Orca">
+      <span class="nav-icon nav-icon-dash" data-ui-icon="dashboard"></span>
+      <span class="nav-text">
+        <span class="nav-name">Dashboard &amp; Monitor</span>
+        <span class="nav-sub" id="nav-dashboard-sub">Kuota · Aktivitas · Automasi</span>
+      </span>
+      <span id="nav-needs-badge" class="nav-needs-badge hidden">0</span>
     </button>
 
     <div class="search-wrap">
@@ -38,6 +53,8 @@
       <input id="search" type="text" placeholder="Cari akun…" autocomplete="off" />
     </div>
 
+    <div class="list-hint" id="list-hint">Akun — tarik untuk urutkan</div>
+    <button id="btn-best-quota" class="btn btn-ghost btn-xs best-quota-btn" type="button" title="Pindah ke akun dengan sisa kuota terbanyak (pola ⚡ Best Quota dari Muse Switcher)">⚡ Kuota Terbanyak</button>
     <div id="account-list" class="account-list"></div>
 
     <button id="profile-card" class="profile-card" title="Klik untuk ubah profil kamu">
@@ -50,9 +67,12 @@
     </button>
 
     <div class="sidebar-footer">
-      <button id="btn-add" class="btn btn-primary btn-block btn-with-icon"><span class="btn-icon" data-icon="plus"></span><span data-i18n="addAccount">Tambah Akun</span></button>
-      <button id="btn-settings" class="btn btn-ghost btn-block btn-settings btn-with-icon"><span class="btn-icon" data-icon="settings"></span><span data-i18n="settings">Pengaturan</span></button>
-      <div class="hint" data-i18n="hint">⌘N tambah akun · ⌘B broadcast · ⌘1–9 pindah akun</div>
+      <button id="btn-add" class="btn btn-primary btn-block btn-add-dashed btn-with-icon"><span class="btn-icon" data-icon="plus"></span><span data-i18n="addAccount">Tambah Akun</span></button>
+      <div class="sidebar-theme-row">
+        <button id="btn-settings" class="btn btn-ghost btn-settings btn-with-icon"><span class="btn-icon" data-icon="settings"></span><span data-i18n="settings">Pengaturan</span></button>
+        <button id="btn-theme-power" class="theme-power-btn is-on" type="button" aria-pressed="true" title="ON/OFF tema kustom &amp; animasi (kembali ke Neo Brutal, setelan tetap tersimpan)"><span class="power-dot" aria-hidden="true"></span><span id="btn-theme-power-label">Tema ON</span></button>
+      </div>
+      <div class="hint" data-i18n="hint">⌘N akun baru · ⌘B broadcast · ⌘1–9 pindah akun</div>
     </div>
   </aside>
 
@@ -60,10 +80,15 @@
   <main id="main">
     <header id="topbar">
       <div class="topbar-title">
-        <span id="active-icon" class="active-icon hidden" data-icon="chat"></span><span id="active-name">Pilih akun di sebelah kiri</span>
+        <span id="active-icon" class="active-icon hidden" data-icon="chat"></span>
+        <span id="active-name">Pilih akun di sebelah kiri</span>
+        <span id="active-kind-tag" class="kind-tag hidden"></span>
         <span id="active-status" class="status-pill hidden"></span>
       </div>
       <div class="topbar-actions">
+        <button id="btn-confirm-login" class="btn btn-accent hidden" title="Konfirmasi kalau kamu sudah selesai login di halaman ini">Udah masuk ✓</button>
+        <button id="btn-hotswap" class="btn btn-ghost btn-with-icon hidden" title="Hot-swap ke akun lain tanpa kehilangan konteks"><span class="ui-ico" data-ui-icon="swap"></span><span>Hot-Swap</span></button>
+        <button id="btn-wake-top" class="btn btn-accent btn-with-icon hidden" title="Bangunkan slot yang sedang tidur &amp; pulihkan sesi terakhir"><span class="ui-ico" data-ui-icon="sun"></span><span>Bangunkan</span></button>
         <button id="btn-home" class="btn btn-ghost btn-with-icon"><span class="btn-icon" data-icon="home"></span><span data-i18n="home">Beranda</span></button>
         <button id="btn-reload" class="btn btn-ghost btn-with-icon"><span class="btn-icon" data-icon="reload"></span><span data-i18n="reload">Muat Ulang</span></button>
         <button id="btn-sleep" class="btn btn-ghost btn-with-icon"><span class="btn-icon" data-icon="moon"></span><span data-i18n="sleep">Tidurkan</span></button>
@@ -71,67 +96,435 @@
       </div>
     </header>
 
+    <!-- Banner Hot-Swap Handoff untuk Akun Web -->
+    <div id="web-handoff-bar" class="handoff-bar hidden">
+      <div class="handoff-bar-text" id="web-handoff-text"></div>
+      <div class="handoff-bar-actions">
+        <button id="btn-web-handoff-copy" class="btn btn-primary btn-xs" type="button">Salin Konteks</button>
+        <button id="btn-web-handoff-close" class="btn btn-ghost btn-xs" type="button">Tutup</button>
+      </div>
+    </div>
+
+    <!-- Hibernated Web Slot screen (status jujur: tidur, butuh bangun dulu) -->
+    <section id="hibernated-view" class="hidden">
+      <div class="hibernate-card">
+        <div class="hibernate-moon" data-ui-icon="moon"></div>
+        <h2 id="hibernate-title">Slot sedang tidur</h2>
+        <div class="hibernate-pill">Tidur, butuh bangun dulu · hemat RAM</div>
+        <p class="hibernate-desc" id="hibernate-desc">Sesi login tetap tersimpan aman di partisi terisolasi. Bangunkan untuk memulihkan halaman terakhir tanpa login ulang.</p>
+        <div class="hibernate-url mono hidden" id="hibernate-url"></div>
+        <div class="hibernate-actions">
+          <button id="btn-wake-slot" class="btn btn-primary btn-lg btn-with-icon" type="button"><span class="ui-ico" data-ui-icon="sun"></span><span>Bangunkan &amp; Pulihkan Sesi</span></button>
+          <button id="btn-hibernate-hotswap" class="btn btn-ghost btn-with-icon" type="button"><span class="ui-ico" data-ui-icon="swap"></span><span>Hot-Swap Akun</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ DASHBOARD KUOTA, MONITOR, AUTO APPROVE & ORCA ============ -->
+    <section id="dashboard-panel" class="hidden">
+      <div class="dash-tabs">
+        <button type="button" class="dash-tab on" data-dash-tab="quotas"><span class="ui-ico dash-tab-ico" data-ui-icon="quota"></span><span>Kuota</span></button>
+        <button type="button" class="dash-tab" data-dash-tab="monitor"><span class="ui-ico dash-tab-ico" data-ui-icon="activity"></span><span>Monitor &amp; Aktivitas</span></button>
+        <button type="button" class="dash-tab" data-dash-tab="approve"><span class="ui-ico dash-tab-ico" data-ui-icon="shield"></span><span>Auto Approve</span></button>
+        <button type="button" class="dash-tab" data-dash-tab="orca"><span class="ui-ico dash-tab-ico" data-ui-icon="bot"></span><span>Bots &amp; Automasi</span></button>
+        <div class="dash-tabs-right">
+          <button id="btn-dash-refresh" class="btn btn-ghost btn-xs btn-with-icon" type="button"><span class="ui-ico" data-ui-icon="refresh"></span><span>Segarkan Kuota</span></button>
+        </div>
+      </div>
+
+      <!-- TAB 1: Dashboard Kuota per Akun -->
+      <div id="dash-pane-quotas" class="dash-pane">
+        <div class="dash-section-head">
+          <div>
+            <h3>Dashboard Kuota per Akun</h3>
+            <p class="dash-sub">Sumber data tunggal untuk sidebar &amp; popup kuota chat bar. Web membaca dari halaman slot bila tersedia (kalau tidak tampil <code>?</code>); API menampilkan dolar + token.</p>
+          </div>
+        </div>
+        <div id="dash-quota-grid" class="dash-quota-grid"></div>
+      </div>
+
+      <!-- TAB 2: Monitor Akun + Grafik 7 Hari -->
+      <div id="dash-pane-monitor" class="dash-pane hidden">
+        <div class="dash-kpi-grid" id="dash-kpi-grid"></div>
+        <div class="dash-card">
+          <div class="dash-card-head">
+            <h4>Aktivitas 7 Hari Terakhir</h4>
+            <span class="dash-sub-inline" id="dash-chart-meta">Sesi, pesan &amp; buka akun harian</span>
+          </div>
+          <div class="dash-chart-wrap">
+            <canvas id="monitor-chart-7d" width="680" height="190"></canvas>
+          </div>
+        </div>
+        <div class="dash-card">
+          <div class="dash-card-head">
+            <h4>Status per Akun</h4>
+            <span class="dash-sub-inline">Sedang bekerja / Diam / Tidur + terakhir aktif + Edit &amp; Reset</span>
+          </div>
+          <div id="dash-account-monitor-list" class="dash-mon-list"></div>
+        </div>
+      </div>
+
+      <!-- TAB 3: Auto Approve Berkategori -->
+      <div id="dash-pane-approve" class="dash-pane hidden">
+        <div class="dash-card">
+          <div class="dash-card-head">
+            <h4>Auto Approve Berkategori</h4>
+            <span class="dash-sub-inline">Aktifkan hanya kategori yang kamu percaya untuk automasi</span>
+          </div>
+          <div class="approve-grid" id="approve-toggle-grid">
+            <label class="approve-item">
+              <input id="aa-upload-link" type="checkbox" />
+              <span>
+                <strong>Upload &amp; Link</strong>
+                <small>Izinkan automasi melampirkan file aman atau mengirim tautan.</small>
+              </span>
+            </label>
+            <label class="approve-item">
+              <input id="aa-drive-storage" type="checkbox" />
+              <span>
+                <strong>Storage Drive</strong>
+                <small>Izinkan aksi baca/simpan dokumen non-destruktif di Drive.</small>
+              </span>
+            </label>
+            <label class="approve-item">
+              <input id="aa-send-message" type="checkbox" />
+              <span>
+                <strong>Kirim Pesan</strong>
+                <small>Izinkan automasi terjadwal mengirim prompt ke akun terkait.</small>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="dash-card approve-locked-card">
+          <div class="dash-card-head">
+            <h4 class="dash-title-with-ico"><span class="ui-ico ico-danger" data-ui-icon="lock"></span><span>Selalu Manual (Terkunci Keamanan)</span></h4>
+            <span class="dash-sub-inline">Tidak bisa diaktifkan — automasi otomatis diblokir jika mendeteksi aksi ini</span>
+          </div>
+          <div class="approve-grid">
+            <label class="approve-item locked">
+              <input type="checkbox" disabled />
+              <span>
+                <strong>Pembayaran &amp; Transaksi <span class="lock-pill">SELALU MANUAL</span></strong>
+                <small>Transfer, checkout, kartu kredit, top up, QRIS, invoice.</small>
+              </span>
+            </label>
+            <label class="approve-item locked">
+              <input type="checkbox" disabled />
+              <span>
+                <strong>Hapus Data <span class="lock-pill">SELALU MANUAL</span></strong>
+                <small>Hapus permanen file, folder, akun, atau database.</small>
+              </span>
+            </label>
+            <label class="approve-item locked">
+              <input type="checkbox" disabled />
+              <span>
+                <strong>Password &amp; Kredensial <span class="lock-pill">SELALU MANUAL</span></strong>
+                <small>Kata sandi, PIN, private key, secret token.</small>
+              </span>
+            </label>
+            <label class="approve-item locked">
+              <input type="checkbox" disabled />
+              <span>
+                <strong>OTP &amp; Verifikasi 2FA <span class="lock-pill">SELALU MANUAL</span></strong>
+                <small>Kode OTP, SMS verifikasi, authenticator 2FA/MFA.</small>
+              </span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: Orca — Bots Persona & Scheduled Automations -->
+      <div id="dash-pane-orca" class="dash-pane hidden">
+        <div class="dash-card">
+          <div class="dash-card-head">
+            <h4>Bots sebagai Persona</h4>
+            <span class="dash-sub-inline">Nama persona + memori tetap + jadwal per akun + status “butuh kamu” di sidebar</span>
+          </div>
+          <div id="dash-persona-list" class="dash-persona-list"></div>
+        </div>
+
+        <div class="dash-card">
+          <div class="dash-card-head">
+            <h4>Scheduled Automations (Terlihat)</h4>
+            <button id="btn-add-automation" class="btn btn-primary btn-xs" type="button">+ Tambah Automasi</button>
+          </div>
+          <p class="dash-sub">Semua automasi tampil terbuka dengan toggle ON/OFF dan riwayat jalan. Aksi pembayaran, hapus data, password, atau OTP otomatis diblokir.</p>
+          <div id="dash-automation-list" class="dash-auto-list"></div>
+        </div>
+      </div>
+    </section>
+
     <!-- Empty / onboarding state (shown when no slot is open) -->
     <section id="empty-state">
       <div class="empty-card">
         <div class="empty-logo">H</div>
-        <h1 data-i18n="emptyTitle">Semua akun Muse kamu, satu jendela.</h1>
-        <p class="empty-lead">Tiap akun punya slot sendiri-sendiri — login-nya terpisah, tidak akan tercampur.</p>
+        <h1 data-i18n="emptyTitle">Semua akun Web & API kamu, satu jendela.</h1>
+        <p class="empty-lead">Campur Akun Web (Muse, Claude, Gemini) dan Akun API OpenAI-compatible di satu sidebar — urutkan bebas, ngobrol bareng di Chat Utama.</p>
         <ol class="steps">
-          <li><span class="step-num">1</span><div><strong>Tambah akun</strong><br/>Klik tombol <em>Tambah Akun</em>, kasih nama bebas (mis. “AXIOM”, “AUREL”).</div></li>
-          <li><span class="step-num">2</span><div><strong>Login sekali per akun</strong><br/>Klik akunnya, login muse.ai seperti biasa. Sesi tersimpan otomatis.</div></li>
-          <li><span class="step-num">3</span><div><strong>Broadcast / Chat Utama</strong><br/>Broadcast buat perintah sekali kirim; Chat Utama buat ngobrol bareng Muse pilihanmu, balasannya muncul di sini.</div></li>
+          <li><span class="step-num">1</span><div><strong>Tambah Akun Web atau Akun API</strong><br/>Pilih jalur browser (slot terisolasi) atau colok API key sendiri (disimpan di Keychain sistem).</div></li>
+          <li><span class="step-num">2</span><div><strong>Tarik untuk mengurutkan</strong><br/>Susun akun di sidebar sesuai kebutuhan harianmu; urutan langsung tersimpan.</div></li>
+          <li><span class="step-num">3</span><div><strong>Chat Utama lintas provider</strong><br/>Ketik <code>@nama</code> untuk mention akun tertentu. API streaming + biaya jelas; Web tampilkan tahapan jujur + timer.</div></li>
         </ol>
         <button id="btn-add-empty" class="btn btn-primary btn-lg btn-with-icon"><span class="btn-icon" data-icon="plus"></span><span data-i18n="addFirst">Tambah Akun Pertamaku</span></button>
-        <p class="empty-note">Slot yang tidak dibuka tidak makan RAM. Pakai tombol Tidurkan untuk menutup slot yang sedang tidak dipakai — login tetap aman.</p>
+        <p class="empty-note">Slot Web yang tidur tidak makan RAM. Key API tersimpan terenkripsi di Keychain sistem, tidak pernah dalam bentuk teks biasa.</p>
+      </div>
+    </section>
+
+    <!-- ============ PANEL AKUN API (1-on-1 Chat) ============ -->
+    <section id="api-chat" class="hidden">
+      <div class="api-head">
+        <div class="api-head-group">
+          <label class="api-inline-label" for="api-model-picker">Model</label>
+          <input id="api-model-picker" class="api-model-input mono" list="api-active-models" placeholder="gpt-4o-mini" />
+          <datalist id="api-active-models"></datalist>
+          <button id="btn-api-model-apply" class="btn btn-ghost btn-xs">Pakai</button>
+        </div>
+        <div class="api-head-group api-folder-group">
+          <span class="api-folder-label" id="api-folder-label" title="Folder proyek lokal untuk @mention file">Folder proyek: belum dipilih</span>
+          <button id="btn-api-pick-folder" class="btn btn-ghost btn-xs">Pilih Folder…</button>
+          <button id="btn-api-clear-folder" class="btn btn-ghost btn-xs hidden" title="Lepas folder proyek">×</button>
+        </div>
+        <div class="api-head-right">
+          <span id="api-cost-chip" class="cost-chip">$0.00 · 0 tok</span>
+          <button id="btn-api-clear" class="link-btn">Bersihkan</button>
+        </div>
+      </div>
+      <div id="api-handoff-bar" class="handoff-bar hidden">
+        <div class="handoff-bar-text" id="api-handoff-text"></div>
+        <button id="btn-api-handoff-clear" class="btn btn-ghost btn-xs" type="button">Buang konteks</button>
+      </div>
+      <div id="api-transcript" class="cu-transcript"></div>
+      <div class="api-composer-wrap">
+        <canvas id="api-edge-canvas" class="chat-edge-canvas" aria-hidden="true"></canvas>
+        <div id="api-pixel-companion" class="pixel-companion-dock" data-provider="muse" title="Musi — pixel companion HaeMuse (toggle di Pengaturan)">
+          <span class="pixel-heart" aria-hidden="true"><svg viewBox="0 0 7 6" width="14" height="12" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="4" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="0" y="1" width="7" height="1" fill="#ff5c8a"/><rect x="0" y="2" width="7" height="1" fill="#ff5c8a"/><rect x="1" y="3" width="5" height="1" fill="#ff5c8a"/><rect x="2" y="4" width="3" height="1" fill="#ff5c8a"/><rect x="3" y="5" width="1" height="1" fill="#ff5c8a"/></svg></span>
+          <div class="pixel-sprite" aria-hidden="true"></div>
+          <span class="pixel-bubble" id="api-pixel-bubble">siap bantu!</span>
+        </div>
+        <div id="api-file-popup" class="mention-popup hidden"></div>
+        <div id="api-context-chips" class="context-chips hidden"></div>
+        <div id="api-estimate" class="cu-estimate"></div>
+        <div class="cu-composer">
+          <textarea id="api-input" rows="3" placeholder="Tulis pesan ke Akun API… ketik @namafile untuk masukkan file dari folder proyek (Enter kirim, Shift+Enter baris baru)"></textarea>
+          <div class="cu-composer-actions">
+            <button id="btn-api-erase" class="btn btn-ghost btn-with-icon" title="Kosongkan kotak pesan"><span class="btn-icon" data-icon="trash"></span><span>Hapus</span></button>
+            <button id="btn-api-send" class="btn btn-primary"><span data-i18n="send">Kirim</span><span class="send-plane" data-icon="send"></span></button>
+          </div>
+        </div>
+        <!-- Bottom logo bar (Akun API) — SATU-SATUNYA wadah strip logo bawah.
+             Rework desain (TikTok Hafiz, v0.4.2): ubah DI SINI saja, lewat
+             renderBottomLogoBar() di app.js. Jangan pecah ke tempat lain. -->
+        <div class="prism-bar" id="api-bottom-logo-bar">
+          <button type="button" id="api-model-btn" class="prism-pill prism-model-btn" title="Ganti model &amp; reasoning effort">
+            <span id="api-provider-logo" class="plogo" aria-hidden="true"></span>
+            <span id="api-model-btn-name" class="mono">model</span>
+            <span id="api-model-btn-badge" class="prism-badge">API</span>
+            <span id="api-effort-pill" class="prism-effort-pill hidden"></span>
+            <span class="prism-caret">▾</span>
+          </button>
+          <div class="plogo-strip" id="api-logo-strip" title="Logo provider — geser untuk melihat semua"></div>
+          <button type="button" id="api-quota-btn" class="prism-pill prism-quota-btn" title="Lihat kuota 5-jam/mingguan &amp; statistik Overview">
+            <span class="prism-quota-ico ui-ico" data-ui-icon="quota"></span>
+            <span id="api-quota-btn-text" class="mono">$0.00</span>
+          </button>
+          <button type="button" id="api-hotswap-bar-btn" class="prism-pill" title="Hot-swap ke akun lain tanpa kehilangan konteks"><span class="ui-ico" data-ui-icon="swap"></span><span>Hot-Swap</span></button>
+          <span class="prism-spacer"></span>
+          <span id="api-prism-persona" class="prism-persona-tag hidden"></span>
+        </div>
       </div>
     </section>
 
     <!-- ============ CHAT UTAMA ============ -->
     <section id="chat-utama" class="hidden">
       <div class="cu-head">
-        <div class="cu-recipients-label" data-i18n="cuRecipients">Yang bisa membaca & membalas:</div>
-        <div id="cu-recipients" class="cu-recipients"></div>
-        <button id="btn-cu-clear" class="link-btn" title="Hapus semua riwayat Chat Utama di aplikasi ini">Bersihkan riwayat</button>
+        <div class="cu-head-row">
+          <div class="cu-recipients-label" data-i18n="cuRecipients">Target default (atau pakai @mention):</div>
+          <div id="cu-recipients" class="cu-recipients"></div>
+          <span id="cu-today-total" class="cost-chip">API hari ini $0.00</span>
+          <button id="btn-cu-clear" class="link-btn" title="Hapus semua riwayat Chat Utama di aplikasi ini">Bersihkan riwayat</button>
+        </div>
+        <div class="cu-iso-note">Tiap akun terisolasi — thread ini transkrip bersama, bukan ingatan bersama. Akun API lihat seluruh thread (+ @file dari folder proyeknya), Akun Web lihat mention + pesan terakhir.</div>
       </div>
       <div id="cu-transcript" class="cu-transcript"></div>
       <div id="cu-status" class="cu-status hidden"></div>
-      <div class="cu-composer">
-        <textarea id="cu-input" rows="3" placeholder="Tulis pesan buat Muse yang dicentang… (Enter kirim, Shift+Enter baris baru)"></textarea>
-        <div class="cu-composer-actions">
-          <button id="btn-cu-erase" class="btn btn-ghost btn-with-icon" title="Kosongkan kotak pesan"><span class="btn-icon" data-icon="trash"></span><span>Hapus</span></button>
-          <button id="btn-cu-send" class="btn btn-primary"><span data-i18n="send">Kirim</span><span class="send-plane" data-icon="send"></span></button>
+      <div class="cu-composer-wrap">
+        <canvas id="cu-edge-canvas" class="chat-edge-canvas" aria-hidden="true"></canvas>
+        <div id="cu-pixel-companion" class="pixel-companion-dock" data-provider="muse" title="Musi — pixel companion HaeMuse (toggle di Pengaturan)">
+          <span class="pixel-heart" aria-hidden="true"><svg viewBox="0 0 7 6" width="14" height="12" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="4" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="0" y="1" width="7" height="1" fill="#ff5c8a"/><rect x="0" y="2" width="7" height="1" fill="#ff5c8a"/><rect x="1" y="3" width="5" height="1" fill="#ff5c8a"/><rect x="2" y="4" width="3" height="1" fill="#ff5c8a"/><rect x="3" y="5" width="1" height="1" fill="#ff5c8a"/></svg></span>
+          <div class="pixel-sprite" aria-hidden="true"></div>
+          <span class="pixel-bubble" id="cu-pixel-bubble">siap!</span>
+        </div>
+        <!-- Kepiting mini (gaya mini-crab Prism): teman kecil di bar Chat Utama,
+             bisa diseret & dilempar ke tumpukan companion. -->
+        <div id="cu-mini-crab" class="pixel-companion-dock mini-crab" data-kind="mini" title="Kepiting mini — seret & lempar ke tumpukan!">
+          <span class="pixel-heart" aria-hidden="true"><svg viewBox="0 0 7 6" width="14" height="12" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="4" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="0" y="1" width="7" height="1" fill="#ff5c8a"/><rect x="0" y="2" width="7" height="1" fill="#ff5c8a"/><rect x="1" y="3" width="5" height="1" fill="#ff5c8a"/><rect x="2" y="4" width="3" height="1" fill="#ff5c8a"/><rect x="3" y="5" width="1" height="1" fill="#ff5c8a"/></svg></span>
+          <div class="pixel-sprite" aria-hidden="true"></div>
+        </div>
+        <div id="cu-mention-popup" class="mention-popup hidden"></div>
+        <div id="cu-context-chips" class="context-chips hidden"></div>
+        <div id="cu-estimate" class="cu-estimate"></div>
+        <div class="cu-composer">
+          <textarea id="cu-input" rows="3" placeholder="Tulis pesan… ketik @ buat mention akun lintas provider atau @file untuk Akun API (Enter kirim, Shift+Enter baris baru)"></textarea>
+          <div class="cu-composer-actions">
+            <button id="btn-cu-erase" class="btn btn-ghost btn-with-icon" title="Kosongkan kotak pesan"><span class="btn-icon" data-icon="trash"></span><span>Hapus</span></button>
+            <button id="btn-cu-send" class="btn btn-primary"><span data-i18n="send">Kirim</span><span class="send-plane" data-icon="send"></span></button>
+          </div>
+        </div>
+        <!-- Bottom logo bar (Chat Utama) — SATU-SATUNYA wadah strip logo bawah.
+             Rework desain (TikTok Hafiz, v0.4.2): ubah DI SINI saja, lewat
+             renderBottomLogoBar() di app.js. Jangan pecah ke tempat lain. -->
+        <div class="prism-bar" id="cu-bottom-logo-bar">
+          <button type="button" id="cu-model-btn" class="prism-pill prism-model-btn" title="Model picker (Akun API bisa diganti; Akun Web ikut login browser)">
+            <span id="cu-provider-logo" class="plogo" aria-hidden="true"></span>
+            <span id="cu-model-btn-name" class="mono">Model</span>
+            <span id="cu-model-btn-badge" class="prism-badge">WEB</span>
+            <span id="cu-effort-pill" class="prism-effort-pill hidden"></span>
+            <span class="prism-caret">▾</span>
+          </button>
+          <div class="plogo-strip" id="cu-logo-strip" title="Logo provider — geser untuk melihat semua"></div>
+          <button type="button" id="cu-quota-btn" class="prism-pill prism-quota-btn" title="Lihat kuota 5-jam/mingguan &amp; statistik Overview">
+            <span class="prism-quota-ico ui-ico" data-ui-icon="quota"></span>
+            <span id="cu-quota-btn-text" class="mono">Kuota</span>
+          </button>
+          <span class="prism-spacer"></span>
+          <span class="prism-bar-hint" id="cu-prism-hint"></span>
         </div>
       </div>
     </section>
   </main>
 </div>
 
+<!-- ============ POPOVER DETAIL KUOTA ============ -->
+<div id="quota-popover" class="quota-popover hidden"></div>
+
+<!-- ============ OBSIDIAN PRISM: MODEL PICKER DROPDOWN (SHARED) ============ -->
+<div id="prism-model-dropdown" class="prism-popover hidden"></div>
+
+<!-- ============ OBSIDIAN PRISM: QUOTA & OVERVIEW POPUP (SHARED) ============ -->
+<div id="prism-quota-popup" class="prism-popover prism-quota-pop hidden"></div>
+
 <!-- ============ MODAL: TAMBAH / EDIT AKUN ============ -->
 <div id="modal-account" class="modal-backdrop hidden">
-  <div class="modal">
-    <h2 id="modal-account-title">Tambah Akun</h2>
-    <div class="profile-edit-row">
-      <span id="account-preview" class="avatar profile-avatar-lg">?</span>
-      <div class="profile-edit-btns">
-        <label class="btn btn-ghost file-btn">
-          <span data-i18n="choosePhoto">Pilih foto akun…</span>
-          <input id="field-account-file" type="file" accept="image/png,image/jpeg,image/webp" hidden />
-        </label>
-        <button id="btn-account-remove-photo" class="btn btn-ghost" data-i18n="removePhoto">Hapus foto</button>
+  <div class="modal modal-wide">
+    <h2 id="modal-account-title">Mau masuk lewat mana?</h2>
+    <p class="modal-lead" id="modal-account-lead">Akun Web = slot login browser terisolasi. Akun API = colok key OpenAI-compatible sendiri, streaming, biaya per token kelihatan.</p>
+
+    <!-- STEP 1: Pilih jalur (hanya saat Tambah) -->
+    <div id="acc-step-choose">
+      <div class="path-grid">
+        <button id="btn-path-web" class="path-card" type="button">
+          <span class="path-title">Buka lewat browser <span class="kind-tag web">WEB</span></span>
+          <span class="path-desc">Muse, Claude, Gemini. Login terisolasi per slot, kuota disembunyikan situsnya.</span>
+        </button>
+        <button id="btn-path-api" class="path-card" type="button">
+          <span class="path-title">Pakai API key <span class="kind-tag api">API</span></span>
+          <span class="path-desc">OpenAI-compatible (OpenAI, OpenRouter, Ollama lokal, dll.). Streaming, biaya per token kelihatan.</span>
+        </button>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-choose-cancel" class="btn btn-ghost" data-i18n="cancel">Batal</button>
       </div>
     </div>
-    <label class="field">
-      <span>Nama akun</span>
-      <input id="field-name" type="text" placeholder="mis. AXIOM, AUREL, Cadangan 1…" />
-    </label>
-    <label class="field">
-      <span>Proxy <small>(opsional — kosongkan kalau tidak pakai)</small></span>
-      <input id="field-proxy" type="text" placeholder="mis. socks5://127.0.0.1:1080" />
-    </label>
-    <div class="modal-actions">
-      <button id="btn-account-cancel" class="btn btn-ghost" data-i18n="cancel">Batal</button>
-      <button id="btn-account-save" class="btn btn-primary" data-i18n="save">Simpan</button>
+
+    <!-- STEP 2A: Form Akun Web -->
+    <div id="acc-step-web" class="hidden">
+      <div id="web-provider-picker" class="field">
+        <span>Pilih provider web</span>
+        <div class="prov-grid">
+          <button type="button" class="prov-card on" data-web-prov="muse">
+            <span class="prov-mono">Mu</span>
+            <span><strong>Muse</strong> <span class="kind-tag web">WEB</span><small>Slot login muse.ai terisolasi.</small></span>
+          </button>
+          <button type="button" class="prov-card" data-web-prov="claude">
+            <span class="prov-mono">Cl</span>
+            <span><strong>Claude</strong> <span class="kind-tag web">WEB</span><small>claude.ai — usage mingguan + status bila terbaca.</small></span>
+          </button>
+          <button type="button" class="prov-card" data-web-prov="gemini">
+            <span class="prov-mono">Ge</span>
+            <span><strong>Gemini</strong> <span class="kind-tag web">WEB</span><small>gemini.google.com — tampil status kerja saja.</small></span>
+          </button>
+        </div>
+      </div>
+
+      <div class="profile-edit-row">
+        <span id="account-preview" class="avatar profile-avatar-lg">?</span>
+        <div class="profile-edit-btns">
+          <label class="btn btn-ghost file-btn">
+            <span data-i18n="choosePhoto">Pilih foto akun…</span>
+            <input id="field-account-file" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+          </label>
+          <button id="btn-account-remove-photo" class="btn btn-ghost" data-i18n="removePhoto">Hapus foto</button>
+        </div>
+      </div>
+      <label class="field">
+        <span>Nama akun</span>
+        <input id="field-name" type="text" placeholder="mis. Muse Ceo, Claude Pro, Gemini Pribadi…" />
+      </label>
+      <label class="field">
+        <span>Proxy <small>(opsional — kosongkan kalau tidak pakai)</small></span>
+        <input id="field-proxy" type="text" placeholder="mis. socks5://127.0.0.1:1080" />
+      </label>
+      <div class="modal-actions">
+        <button id="btn-web-back" class="btn btn-ghost">← Kembali</button>
+        <button id="btn-account-cancel" class="btn btn-ghost" data-i18n="cancel">Batal</button>
+        <button id="btn-account-save" class="btn btn-primary" data-i18n="save">Simpan</button>
+      </div>
+    </div>
+
+    <!-- STEP 2B: Form Akun API -->
+    <div id="acc-step-api" class="hidden">
+      <div class="profile-edit-row">
+        <span id="api-account-preview" class="avatar profile-avatar-lg">API</span>
+        <div class="profile-edit-btns">
+          <label class="btn btn-ghost file-btn">
+            <span data-i18n="choosePhoto">Pilih foto akun…</span>
+            <input id="field-api-file" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+          </label>
+          <button id="btn-api-remove-photo" class="btn btn-ghost" data-i18n="removePhoto">Hapus foto</button>
+        </div>
+      </div>
+      <label class="field">
+        <span>Nama akun</span>
+        <input id="field-api-name" type="text" placeholder="mis. OpenAI Kerja, OpenRouter Sonnet, Ollama Lokal…" />
+      </label>
+      <label class="field">
+        <span>Base URL <small>(OpenAI-compatible)</small></span>
+        <input id="field-api-url" class="mono" type="text" placeholder="https://api.openai.com/v1" />
+        <div class="preset-row">
+          <button type="button" class="preset-chip" data-preset-url="https://api.openai.com/v1" data-preset-model="gpt-4o-mini">OpenAI</button>
+          <button type="button" class="preset-chip" data-preset-url="https://openrouter.ai/api/v1" data-preset-model="openai/gpt-4o-mini">OpenRouter</button>
+          <button type="button" class="preset-chip" data-preset-url="http://localhost:11434/v1" data-preset-model="llama3.2">Ollama lokal</button>
+        </div>
+      </label>
+      <label class="field">
+        <span>API Key <small>disimpan terenkripsi di Keychain sistem (safeStorage)</small></span>
+        <div class="key-input-row">
+          <input id="field-api-key" class="mono" type="password" placeholder="sk-…" autocomplete="off" />
+          <button id="btn-api-paste-key" class="btn btn-ghost btn-xs" type="button">Tempel</button>
+        </div>
+      </label>
+      <label class="field">
+        <span>Model <small>(isi manual atau ambil dari Tes koneksi)</small></span>
+        <input id="field-api-model" class="mono" type="text" list="api-form-models" placeholder="gpt-4o-mini" />
+        <datalist id="api-form-models"></datalist>
+      </label>
+      <div class="field">
+        <span>Folder proyek lokal <small>(opsional — khusus Akun API untuk @mention file)</small></span>
+        <div class="folder-pick-row">
+          <input id="field-api-dir" class="mono" type="text" readonly placeholder="Belum dipilih" />
+          <button id="btn-form-pick-dir" class="btn btn-ghost btn-xs" type="button">Pilih…</button>
+          <button id="btn-form-clear-dir" class="btn btn-ghost btn-xs" type="button">×</button>
+        </div>
+      </div>
+      <div id="api-test-status" class="api-test-status hidden"></div>
+      <p class="api-warn-note"><span class="ui-ico ico-warn" data-ui-icon="warn"></span> Key = uang. Key tidak pernah disimpan di localStorage/file teks biasa; file backup mengenkripsi key pakai kata sandi.</p>
+      <div class="modal-actions">
+        <button id="btn-api-back" class="btn btn-ghost">← Kembali</button>
+        <button id="btn-api-cancel" class="btn btn-ghost" data-i18n="cancel">Batal</button>
+        <button id="btn-api-test" class="btn btn-ghost" type="button">Tes koneksi</button>
+        <button id="btn-api-save" class="btn btn-primary" type="button">Simpan akun</button>
+      </div>
     </div>
   </div>
 </div>
@@ -166,13 +559,13 @@
 <div id="modal-broadcast" class="modal-backdrop hidden">
   <div class="modal modal-wide">
     <h2 class="h2-with-icon"><span class="btn-icon" data-icon="broadcast"></span>Broadcast ke Banyak Akun</h2>
-    <p class="modal-lead">Satu pesan dikirim ke semua akun yang dicentang. Akun yang sedang tidur akan dibangunkan sebentar, lalu ditidurkan lagi. Per akun kamu bisa pilih sesi tujuannya.</p>
+    <p class="modal-lead">Satu pesan dikirim ke semua akun yang dicentang. Akun Web yang tidur dibangunkan sebentar lalu ditidurkan lagi; Akun API langsung kirim request.</p>
     <div class="field">
       <div class="field-head">
         <span>Isi pesan</span>
         <button id="btn-bc-erase" class="link-btn link-with-icon" title="Kosongkan isi pesan"><span class="btn-icon" data-icon="trash"></span>Hapus</button>
       </div>
-      <textarea id="field-broadcast-msg" rows="4" placeholder="Tulis perintah / pesan untuk semua Muse…"></textarea>
+      <textarea id="field-broadcast-msg" rows="4" placeholder="Tulis perintah / pesan untuk akun pilihanmu…"></textarea>
     </div>
     <div class="bc-head">
       <span>Kirim ke:</span>
@@ -190,10 +583,9 @@
   </div>
 </div>
 
-
 <!-- ============ MODAL: PENGATURAN ============ -->
 <div id="modal-settings" class="modal-backdrop hidden">
-  <div class="modal modal-wide modal-settings">
+  <div class="modal modal-wide modal-settings modal-settings-wide">
     <div class="modal-sticky-head">
       <h2 class="h2-with-icon"><span class="btn-icon" data-icon="settings"></span><span data-i18n="settingsTitle">Pengaturan</span></h2>
       <button id="btn-settings-x" class="icon-btn modal-x" title="Tutup pengaturan (Esc)"><span data-icon="close"></span></button>
@@ -201,14 +593,59 @@
     <p class="modal-lead settings-hint">Klik area kosong di luar panel ini atau tekan Esc untuk keluar.</p>
 
     <h3 class="settings-h" data-i18n="appearance">Tampilan</h3>
-    <div class="field">
-      <span data-i18n="theme">Tema</span>
-      <div id="theme-grid" class="theme-grid"></div>
+    <div class="settings-row">
+      <div class="settings-meta">
+        <div class="settings-name">Tema Kustom &amp; Animasi (ON / OFF)</div>
+        <div class="settings-sub">Matikan untuk kembali instan ke Neo Brutal bawaan — semua setelan tema tetap tersimpan.</div>
+      </div>
+      <button id="btn-theme-power-settings" class="theme-power-btn is-on" type="button" aria-pressed="true"><span class="power-dot" aria-hidden="true"></span><span id="btn-theme-power-settings-label">Tema: ON</span></button>
     </div>
+
+    <div id="theme-error-banner" class="theme-error-banner hidden" role="alert">
+      <span class="ui-ico ico-danger" data-ui-icon="warn"></span>
+      <span id="theme-error-text"></span>
+      <button id="btn-theme-error-dismiss" class="btn btn-ghost btn-xs" type="button">Tutup</button>
+    </div>
+
+    <div id="theme-try-bar" class="theme-try-bar hidden">
+      <span id="theme-try-label">Sedang mencoba tema…</span>
+      <div class="theme-try-actions">
+        <button id="btn-theme-cancel-try" class="btn btn-ghost btn-xs" type="button">Batal</button>
+        <button id="btn-theme-apply-try" class="btn btn-primary btn-xs" type="button">Terapkan Tema</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="theme-picker-head">
+        <span data-i18n="theme">Tema (25 — klik tema untuk langsung dipakai, atau Coba untuk pratinjau)</span>
+        <span id="theme-picker-status" class="theme-status-pill is-on">Tema: ON · Neo Brutal</span>
+      </div>
+      <div id="theme-off-notice" class="theme-off-notice hidden">
+        <div class="theme-off-notice-body">
+          <span class="ui-ico ico-warn" data-ui-icon="warn"></span>
+          <span id="theme-off-notice-text">Tema kustom sedang OFF — HaeMuse memakai Neo Brutal bawaan. Nyalakan Tema ON untuk memilih tema.</span>
+        </div>
+        <button id="btn-theme-enable-from-notice" class="btn btn-primary btn-xs" type="button">Nyalakan Tema ON</button>
+      </div>
+      <div id="theme-picker-wrap" class="theme-picker-wrap">
+        <div class="theme-toolbar">
+          <div class="theme-tabs" id="theme-filter-tabs">
+            <button type="button" class="theme-tab on" data-theme-filter="all">Semua (25)</button>
+            <button type="button" class="theme-tab" data-theme-filter="builtin">Bawaan (6)</button>
+            <button type="button" class="theme-tab" data-theme-filter="ascii">ASCII (19)</button>
+            <button type="button" class="theme-tab" data-theme-filter="dark">Gelap</button>
+            <button type="button" class="theme-tab" data-theme-filter="light">Terang</button>
+          </div>
+          <input id="theme-search" class="theme-search-input" type="text" placeholder="Cari tema…" autocomplete="off" />
+        </div>
+        <div id="theme-grid" class="theme-grid"></div>
+      </div>
+    </div>
+
     <div class="settings-row">
       <div class="settings-meta">
         <div class="settings-name" data-i18n="mode">Mode terang / gelap</div>
-        <div class="settings-sub" data-i18n="modeSub">Berlaku untuk semua tema.</div>
+        <div class="settings-sub" data-i18n="modeSub">Berlaku untuk semua 25 tema.</div>
       </div>
       <button id="btn-theme-settings" class="theme-toggle" role="switch" aria-checked="false" title="Ganti tema terang / gelap">
         <span class="tt-track">
@@ -218,6 +655,88 @@
         </span>
       </button>
     </div>
+
+    <h3 class="settings-h">Custom Theme Studio</h3>
+    <div id="studio-controls-box" class="studio-box">
+      <div class="studio-inline-bar">
+        <span class="settings-name" id="studio-target-label">Kustomisasi bentuk untuk: Neo Brutal</span>
+        <button id="btn-studio-reset" class="btn btn-ghost btn-xs" type="button">Reset Default Tema</button>
+      </div>
+      <div class="studio-grid-2">
+        <label class="field" style="margin-bottom:0">
+          <span>Bentuk Bubble Chat</span>
+          <select id="field-studio-bubble" class="settings-select"></select>
+        </label>
+        <label class="field" style="margin-bottom:0">
+          <span>Frame Composer</span>
+          <select id="field-studio-composer" class="settings-select"></select>
+        </label>
+      </div>
+      <div class="studio-grid-2">
+        <div class="studio-range-row">
+          <div class="studio-range-head">
+            <span>Ukuran Avatar</span>
+            <span id="val-studio-avatar-size" class="mono">38px</span>
+          </div>
+          <input id="field-studio-avatar-size" type="range" min="28" max="52" step="2" value="38" />
+        </div>
+        <div class="studio-range-row">
+          <div class="studio-range-head">
+            <span>Corner Radius Avatar</span>
+            <span id="val-studio-avatar-radius" class="mono">22%</span>
+          </div>
+          <input id="field-studio-avatar-radius" type="range" min="0" max="50" step="2" value="22" />
+        </div>
+      </div>
+      <div class="studio-wp-row">
+        <div class="studio-wp-info">
+          <strong>Live Wallpaper Sendiri (Gambar / Video)</strong>
+          <span id="wp-current-name">Belum ada wallpaper — upload gambar/video milikmu sendiri (PNG/JPG/WEBP/GIF/MP4/WEBM, maks 60MB).</span>
+        </div>
+        <div class="studio-wp-actions">
+          <button id="btn-wp-pick" class="btn btn-primary btn-xs" type="button">Upload Wallpaper…</button>
+          <button id="btn-wp-clear" class="btn btn-ghost btn-xs hidden" type="button">Hapus</button>
+        </div>
+      </div>
+    </div>
+
+    <h3 class="settings-h">Animasi Latar ASCII, Ambient Sisi &amp; Tepi Chat Bar</h3>
+    <div id="anim-controls-box" class="studio-box">
+      <div class="studio-inline-bar">
+        <div class="settings-meta">
+          <div class="settings-name">Kontrol Animasi (30fps · auto-pause saat tersembunyi)</div>
+          <div class="settings-sub">Hormati reduced-motion · budget maks 130 partikel ambient + 40 tepi · bereaksi saat agent bekerja.</div>
+        </div>
+        <button id="btn-anim-pause" class="btn btn-ghost btn-xs btn-with-icon" type="button"><span class="ui-ico" data-ui-icon="pause"></span><span id="btn-anim-pause-label">Pause Animasi</span></button>
+      </div>
+      <div class="studio-grid-2">
+        <label class="field" style="margin-bottom:0">
+          <span>Animasi Ambient di Sisi (10 efek)</span>
+          <select id="field-ambient-effect" class="settings-select"></select>
+        </label>
+        <label class="field" style="margin-bottom:0">
+          <span>Animasi Tepi Chat Bar (strip 64px)</span>
+          <select id="field-edge-effect" class="settings-select"></select>
+        </label>
+      </div>
+      <div class="studio-grid-2">
+        <div class="studio-range-row">
+          <div class="studio-range-head">
+            <span>Intensitas &amp; Kecepatan</span>
+            <span id="val-anim-intensity" class="mono">1.0×</span>
+          </div>
+          <input id="field-anim-intensity" type="range" min="0.3" max="2.0" step="0.1" value="1.0" />
+        </div>
+        <div class="studio-range-row">
+          <div class="studio-range-head">
+            <span>Veil / Dimming Keterbacaan</span>
+            <span id="val-veil-opacity" class="mono">84%</span>
+          </div>
+          <input id="field-veil-opacity" type="range" min="55" max="92" step="1" value="84" />
+        </div>
+      </div>
+    </div>
+
     <label class="field">
       <span data-i18n="language">Bahasa</span>
       <select id="field-language" class="settings-select">
@@ -230,28 +749,77 @@
     <label class="field">
       <span data-i18n="pollSpeed">Kecepatan cek balasan Chat Utama</span>
       <select id="field-poll-speed" class="settings-select">
-        <option value="cepat" data-i18n="pollFast">Cepat (0,7 detik) — balasan tampil nyaris seketika</option>
-        <option value="normal" data-i18n="pollNormal">Normal (1,5 detik)</option>
-        <option value="hemat" data-i18n="pollEco">Hemat (4 detik)</option>
+        <option value="cepat" data-i18n="pollFast">Cepat (0,5 detik) — balasan tampil nyaris seketika</option>
+        <option value="normal" data-i18n="pollNormal">Normal (0,7 detik)</option>
+        <option value="hemat" data-i18n="pollEco">Hemat (1,5 detik)</option>
       </select>
     </label>
     <label class="check-row settings-check">
       <input id="field-auto-resleep" type="checkbox" />
-      <span data-i18n="autoResleep">Tidurkan lagi slot yang dibangunkan broadcast / Chat Utama (hemat RAM)</span>
+      <span data-i18n="autoResleep">Tidurkan lagi slot yang sudah lama diam (hemat RAM)</span>
+    </label>
+    <label class="field">
+      <span data-i18n="maxWarmViews">Slot web hangat yang disimpan (1–8)</span>
+      <input id="field-max-warm-views" type="number" min="1" max="8" step="1" class="settings-select" />
     </label>
     <label class="check-row settings-check">
       <input id="field-chat-prefix" type="checkbox" />
       <span data-i18n="chatPrefix">Tandai pesan Chat Utama dengan awalan [Chat Utama HaeMuse]</span>
     </label>
 
+    <h3 class="settings-h">Chat Bar &amp; Animasi</h3>
+    <label class="check-row settings-check">
+      <input id="field-pixel-companion" type="checkbox" />
+      <span>Tampilkan pixel companion kecil (“Musi”) di atas bar chat</span>
+    </label>
+    <label class="check-row settings-check">
+      <input id="field-follow-model" type="checkbox" />
+      <span>Accent “Follow Model” — aksen chat bar mengikuti keluarga model API aktif</span>
+    </label>
+    <label class="field">
+      <span>Motion Level <small>(kontrol global animasi)</small></span>
+      <select id="field-motion-level" class="settings-select">
+        <option value="off">Off — tanpa animasi</option>
+        <option value="subtle">Subtle — animasi halus</option>
+        <option value="standard">Standard — seimbang</option>
+        <option value="ultra">Ultra — penuh energi</option>
+      </select>
+    </label>
+
+    <h3 class="settings-h">Buku Codex Companion</h3>
+    <div id="companion-codex" class="companion-codex">
+      <div class="codex-bond" id="codex-bond">Memuat…</div>
+      <div class="codex-grid" id="codex-grid"></div>
+      <p class="settings-sub">Adaptasi dari Obsidian Prism (GPL-3.0) — 18 interaksi, XP &amp; level per provider. Klik kanan = kasih donat, Alt+klik = kasih kopi.</p>
+    </div>
+
+    <h3 class="settings-h">Backup & Pemulihan Akun</h3>
+    <div class="backup-box">
+      <p class="settings-sub">Ekspor daftar akun (termasuk key API & opsional sesi login Web) ke file terenkripsi AES-256-GCM dengan kata sandi agar bisa diimpor di Mac lain.</p>
+      <label class="field">
+        <span>Kata sandi backup <small>(min. 6 karakter untuk ekspor)</small></span>
+        <input id="field-backup-pass" type="password" placeholder="Masukkan kata sandi enkripsi…" autocomplete="off" />
+      </label>
+      <label class="check-row settings-check">
+        <input id="field-backup-cookies" type="checkbox" checked />
+        <span>Sertakan sesi login Akun Web (cookies) saat ekspor</span>
+      </label>
+      <div class="backup-actions">
+        <button id="btn-backup-export" class="btn btn-primary" type="button">Ekspor Backup Terenkripsi…</button>
+        <button id="btn-backup-import" class="btn btn-ghost" type="button">Impor Backup…</button>
+      </div>
+      <div id="backup-status" class="api-test-status hidden"></div>
+    </div>
+
     <h3 class="settings-h" data-i18n="about">Tentang</h3>
     <div class="about-box">
       <div class="about-logo">H</div>
       <div>
         <div class="about-name">HaeMuse <span id="about-version"></span></div>
-        <div class="about-sub" data-i18n="aboutDesc">Kelola banyak akun Muse dalam satu jendela — slot terisolasi, broadcast, dan Chat Utama.</div>
+        <div class="about-sub" data-i18n="aboutDesc">Kelola banyak akun Web & API dalam satu jendela — slot terisolasi, broadcast, dan Chat Utama.</div>
         <div class="about-sub" data-i18n="madeBy">Dibuat oleh Muhafiz Khairi.</div>
         <div class="about-sub">Ikon: with icons (withicons.com), lisensi MIT.</div>
+        <div class="about-sub">Tema ASCII: adaptasi erlttt0/antigravity-ascii-wallpapers (MIT).</div>
       </div>
     </div>
 
@@ -261,12 +829,123 @@
   </div>
 </div>
 
+<!-- ============ MODAL: PERSONA BOT (ORCA) ============ -->
+<div id="modal-persona" class="modal-backdrop hidden">
+  <div class="modal">
+    <h2 id="modal-persona-title">Persona Bot</h2>
+    <p class="modal-lead">Atur nama persona, memori tetap (otomatis disisipkan ke Akun API), dan status “butuh kamu”.</p>
+    <label class="field">
+      <span>Nama Persona / Bot</span>
+      <input id="field-persona-name" type="text" maxlength="60" placeholder="mis. Asisten Riset, Reviewer Kode…" />
+    </label>
+    <label class="field">
+      <span>Memori &amp; Instruksi Tetap</span>
+      <textarea id="field-persona-memory" rows="4" placeholder="mis. Jawab ringkas pakai bahasa Indonesia santai, fokus pada repo Electron ini…"></textarea>
+    </label>
+    <label class="field">
+      <span>Ringkasan Jadwal <small>(opsional)</small></span>
+      <input id="field-persona-schedule" type="text" maxlength="140" placeholder="mis. Ringkasan harian jam 09:00" />
+    </label>
+    <label class="check-row settings-check">
+      <input id="field-persona-needs" type="checkbox" />
+      <span>Tandai akun ini “Butuh kamu” di sidebar</span>
+    </label>
+    <label class="field">
+      <span>Alasan “Butuh kamu” <small>(opsional)</small></span>
+      <input id="field-persona-reason" type="text" maxlength="180" placeholder="mis. Cek hasil review draft sebelum dikirim" />
+    </label>
+    <div class="modal-actions">
+      <button id="btn-persona-cancel" class="btn btn-ghost" type="button">Batal</button>
+      <button id="btn-persona-save" class="btn btn-primary" type="button">Simpan Persona</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MODAL: TAMBAH SCHEDULED AUTOMATION (ORCA) ============ -->
+<div id="modal-automation" class="modal-backdrop hidden">
+  <div class="modal modal-wide">
+    <h2>Tambah Scheduled Automation</h2>
+    <p class="modal-lead">Automasi tampil transparan di dashboard dengan toggle ON/OFF dan riwayat jalan. Aksi pembayaran, hapus data, password, atau OTP SELALU diblokir.</p>
+    <label class="field">
+      <span>Akun Target</span>
+      <select id="field-auto-account" class="settings-select"></select>
+    </label>
+    <label class="field">
+      <span>Nama Tugas</span>
+      <input id="field-auto-name" type="text" maxlength="80" placeholder="mis. Ringkasan progres harian" />
+    </label>
+    <label class="field">
+      <span>Prompt yang Dikirim</span>
+      <textarea id="field-auto-prompt" rows="3" placeholder="mis. Buat ringkasan singkat 3 poin prioritas kerja hari ini…"></textarea>
+    </label>
+    <div class="auto-form-grid">
+      <label class="field">
+        <span>Tipe Jadwal</span>
+        <select id="field-auto-type" class="settings-select">
+          <option value="interval">Tiap X menit</option>
+          <option value="daily">Harian (jam tertentu)</option>
+          <option value="weekly">Mingguan</option>
+        </select>
+      </label>
+      <label class="field" id="wrap-auto-interval">
+        <span>Interval (menit, min 5)</span>
+        <input id="field-auto-interval" type="number" min="5" max="10080" value="60" />
+      </label>
+      <label class="field hidden" id="wrap-auto-time">
+        <span>Jam (HH:MM)</span>
+        <input id="field-auto-time" type="time" value="09:00" />
+      </label>
+      <label class="field hidden" id="wrap-auto-day">
+        <span>Hari</span>
+        <select id="field-auto-day" class="settings-select">
+          <option value="1">Senin</option>
+          <option value="2">Selasa</option>
+          <option value="3">Rabu</option>
+          <option value="4">Kamis</option>
+          <option value="5">Jumat</option>
+          <option value="6">Sabtu</option>
+          <option value="0">Minggu</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Kategori Auto Approve</span>
+        <select id="field-auto-category" class="settings-select">
+          <option value="sendMessage">Kirim Pesan</option>
+          <option value="uploadLink">Upload &amp; Link</option>
+          <option value="driveStorage">Storage Drive</option>
+        </select>
+      </label>
+    </div>
+    <div class="modal-actions">
+      <button id="btn-auto-cancel" class="btn btn-ghost" type="button">Batal</button>
+      <button id="btn-auto-save" class="btn btn-primary" type="button">Simpan Automasi</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MODAL: HOT-SWAP AKUN (ORCA) ============ -->
+<div id="modal-hotswap" class="modal-backdrop hidden">
+  <div class="modal">
+    <h2 class="h2-with-icon"><span class="ui-ico" data-ui-icon="swap"></span><span>Hot-Swap Akun Tanpa Kehilangan Konteks</span></h2>
+    <p class="modal-lead">Pindah ke akun lain di tengah sesi sambil membawa ringkasan percakapan terakhir &amp; draf tulisanmu.</p>
+    <label class="field">
+      <span>Pindah ke akun</span>
+      <select id="field-hotswap-target" class="settings-select"></select>
+    </label>
+    <div id="hotswap-preview" class="hotswap-preview"></div>
+    <div class="modal-actions">
+      <button id="btn-hotswap-cancel" class="btn btn-ghost" type="button">Batal</button>
+      <button id="btn-hotswap-go" class="btn btn-primary" type="button">Pindah &amp; Bawa Konteks</button>
+    </div>
+  </div>
+</div>
+
 <!-- ============ MODAL: KONFIRMASI HAPUS ============ -->
 <div id="modal-delete" class="modal-backdrop hidden">
   <div class="modal">
     <h2>Hapus akun ini?</h2>
     <p class="modal-lead" id="delete-lead"></p>
-    <label class="check-row">
+    <label class="check-row" id="delete-session-row">
       <input id="field-clear-session" type="checkbox" checked />
       <span>Sekalian hapus sesi login akun ini dari komputer</span>
     </label>
@@ -279,7 +958,13 @@
 
 <div id="toasts"></div>
 
+<!-- Lapisan drag/lempar pixel companion (v0.4.3) — diisi JS saat companion diangkat. -->
+<div id="pixel-playground" aria-hidden="true"></div>
+
 <script src="icons.js"></script>
+<script src="theme-logic.js"></script>
+<script src="theme-engine.js"></script>
+<script src="pixel-companion.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

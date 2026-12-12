@@ -1,5 +1,5 @@
 /* HaeMuse styles — theme system via CSS variables.
-   body[data-theme-id="neo|clean|pastel|midnight|sunset"][data-theme="light|dark"]
+   body[data-theme-id="neo|clean|pastel|midnight|sunset|glass"][data-theme="light|dark"]
    Structure tokens (--bw, --hard-shadow, --radius, --bg-texture) let the
    neo-brutalist look toggle without changing layout markup. */
 
@@ -16,9 +16,18 @@
   --accent-2: #3b82f6;
   --accent-3: #f59e0b;
   --on-accent: #ffffff;
+  --on-accent-3: #090b0f;
   --green: #34d399;
   --amber: #fbbf24;
   --red: #f87171;
+  --icon-color: #eef0f6;
+  --icon-muted: #9aa3b2;
+  --icon-accent: #9b87ff;
+  --icon-on-accent: #ffffff;
+  --icon-surface: rgba(124, 92, 255, 0.18);
+  --icon-ok: #34d399;
+  --icon-warn: #fbbf24;
+  --icon-danger: #f87171;
   --sidebar-bg: linear-gradient(180deg, #141824 0%, #10131b 100%);
   --hover: rgba(255,255,255,0.045);
   --hover-strong: rgba(255,255,255,0.09);
@@ -40,6 +49,24 @@
   --font-weight-strong: 700;
   --sidebar-w: 292px;
   --topbar-h: 60px;
+}
+
+/* Default semantik & ikon kontras tinggi untuk mode terang/gelap (semua 25 tema) */
+body[data-theme="light"] {
+  --green: #047857;
+  --amber: #b45309;
+  --red: #b91c1c;
+  --icon-ok: #047857;
+  --icon-warn: #b45309;
+  --icon-danger: #b91c1c;
+}
+body[data-theme="dark"] {
+  --green: #34d399;
+  --amber: #fbbf24;
+  --red: #f87171;
+  --icon-ok: #34d399;
+  --icon-warn: #fbbf24;
+  --icon-danger: #f87171;
 }
 
 /* ============ NEO BRUTAL (default) ============ */
@@ -109,6 +136,21 @@ body[data-theme-id="neo"][data-theme="dark"] {
 }
 
 /* ============ KLASIK BERSIH ============ */
+body[data-theme-id="clean"][data-theme="dark"] {
+  --bg: #0f1115; --panel: #161a22; --panel-2: #1c212c;
+  --border: rgba(255, 255, 255, 0.08); --ink: var(--border);
+  --text: #eef0f6; --muted: #9aa3b2;
+  --accent: #7c5cff; --accent-2: #3b82f6; --accent-3: #f59e0b;
+  --on-accent: #ffffff;
+  --sidebar-bg: linear-gradient(180deg, #141824 0%, #10131b 100%);
+  --hover: rgba(255,255,255,0.045); --hover-strong: rgba(255,255,255,0.09);
+  --topbar-bg: rgba(22, 26, 34, 0.7); --toast-bg: #232936;
+  --dot-border: #141824; --scroll-thumb: rgba(255,255,255,0.12);
+  --ok-bg: rgba(52,211,153,0.12); --ok-text: #a7f3d0;
+  --fail-bg: rgba(248,113,113,0.12); --fail-text: #fecaca;
+  --wait-bg: rgba(251,191,36,0.12); --wait-text: #fde68a;
+  --bubble-me: linear-gradient(135deg, var(--accent), var(--accent-2));
+}
 body[data-theme-id="clean"][data-theme="light"] {
   --bg: #f4f5f8; --panel: #ffffff; --panel-2: #eef0f5;
   --border: rgba(15,23,42,0.10); --ink: var(--border);
@@ -209,6 +251,7 @@ body[data-theme-id="sunset"][data-theme="dark"] {
   --fail-bg: rgba(248,113,113,0.15); --fail-text: #fecaca;
   --wait-bg: rgba(251,191,36,0.15); --wait-text: #fde68a;
 }
+
 
 /* ============ base layout ============ */
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -313,7 +356,19 @@ body[data-theme-id="neo"] .about-logo { background: var(--accent); }
 }
 .search-wrap input::placeholder { color: var(--muted); }
 
-.account-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 2px 4px 2px 2px; }
+.account-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 2px 4px 2px 2px;
+  /* v0.4.3, 12 Des 23:xx WIB — "bar abu-abu kosong" di atas profile card:
+     BUKAN elemen spacer/divider — itu baris akun ASLI yang terpotong
+     setengah oleh tepi bawah kontainer scroll (flex:1, tinggi viewport),
+     jadi kelihatan seperti bar kosong tak penting. Barisnya penting
+     (akun beneran), jadi TIDAK dihapus; ujung bawah list di-fade ~36px
+     supaya baris terpotong larut ke background sidebar, bukan berakhir
+     di garis keras yang terbaca sebagai bar abu-abu. Fade panjang-tetap
+     (calc) supaya tidak tergantung tinggi jendela; kalau list tidak
+     overflow, tidak ada yang berubah secara visual. */
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent 100%);
+}
 .account-list::-webkit-scrollbar { width: 6px; }
 .account-list::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 3px; }
 
@@ -352,7 +407,7 @@ body[data-theme-id="neo"] .avatar { border: 2px solid var(--ink); border-radius:
   border-radius: inherit;
 }
 .avatar .dot {
-  position: absolute; right: -1px; bottom: -1px;
+  position: absolute; right: -2px; bottom: -2px;
   width: 11px; height: 11px; border-radius: 50%;
   border: 2px solid var(--dot-border); background: #4b5563;
   z-index: 1;
@@ -374,7 +429,7 @@ body[data-theme-id="neo"] .avatar { border: 2px solid var(--ink); border-radius:
 .list-empty { color: var(--muted); font-size: 13px; text-align: center; padding: 26px 10px; line-height: 1.55; }
 
 .sidebar-footer { padding-top: 12px; border-top: var(--bw) solid var(--border); margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
-.hint { color: var(--muted); font-size: 11px; text-align: center; margin-top: 2px; }
+.hint { color: var(--muted); font-size: 11px; text-align: center; margin-top: 2px; text-wrap: balance; }
 
 /* ---------- buttons (chunky press) ---------- */
 .btn {
@@ -400,7 +455,7 @@ body[data-theme-id="neo"] .btn-accent { background: var(--accent-3); color: #1d1
 .btn-block { width: 100%; padding: 11px; font-size: 14px; }
 .btn-settings { padding: 8px; font-size: 13px; }
 .btn-lg { padding: 13px 26px; font-size: 15px; border-radius: var(--radius); }
-.link-btn { background: none; border: none; color: var(--accent-2); font-size: 12.5px; font-weight: 700; padding: 2px 4px; transition: transform 0.1s; }
+.link-btn { background: none; border: none; color: var(--accent-2); font-size: 12.5px; font-weight: 700; padding: 3px 6px; min-height: 24px; display: inline-flex; align-items: center; transition: transform 0.1s; }
 .link-btn:hover { text-decoration: underline; transform: translateY(-1px); }
 .link-btn:active { transform: scale(0.95); }
 
@@ -616,13 +671,19 @@ body[data-theme-id="neo"] .nav-item.active .nav-sub { color: #4a3a20; }
 }
 .profile-card:hover { background: var(--hover-strong); transform: translate(-1px, -1px); }
 .profile-card:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
-.profile-avatar { width: 38px; height: 38px; flex-basis: 38px; overflow: hidden; }
+/* Avatar "tenggelam" (v0.4.2, 12 Des 22:22 WIB): overflow:hidden di
+   wadah foto memotong dot online yang diposisikan di luar rim
+   (right/bottom negatif) — dot jadi terpotong/setengah hilang. Gambar
+   tetap terpotong rapi lewat border-radius:inherit di img-nya sendiri,
+   jadi overflow:hidden di wadah DIHAPUS supaya dot tampil utuh di luar
+   rim dan tidak menutupi wajah/gambar. */
+.profile-avatar { width: 38px; height: 38px; flex-basis: 38px; }
 .profile-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .profile-name { font-size: 14px; font-weight: var(--font-weight-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .profile-sub { font-size: 11.5px; color: var(--muted); }
 .profile-edit { color: var(--muted); font-size: 13px; }
 .profile-edit-row { display: flex; align-items: center; gap: 16px; margin-bottom: 18px; }
-.profile-avatar-lg { width: 72px; height: 72px; flex-basis: 72px; font-size: 28px; overflow: hidden; }
+.profile-avatar-lg { width: 72px; height: 72px; flex-basis: 72px; font-size: 28px; }
 .profile-edit-btns { display: flex; flex-direction: column; gap: 8px; }
 .file-btn { display: inline-block; text-align: center; }
 
@@ -814,10 +875,13 @@ body[data-theme-id="glass"] .avatar { border: 1px solid var(--border); }
 body[data-theme-id="glass"] .cu-chip.on { background: var(--hover-strong); color: var(--text); border-color: var(--accent); }
 
 /* ============ ANIMASI v0.3.1 ============ */
-body.theme-anim, body.theme-anim *,
-body.theme-anim *::before, body.theme-anim *::after {
-  transition: background-color 0.4s ease, background 0.4s ease, color 0.4s ease,
-    border-color 0.4s ease, box-shadow 0.4s ease !important;
+/* Batasi transisi tema ke kontainer utama saja agar tidak memicu repaint/blank GPU pada canvas & SVG */
+body.theme-anim,
+body.theme-anim #sidebar,
+body.theme-anim #topbar,
+body.theme-anim #main,
+body.theme-anim .modal {
+  transition: background-color 0.28s ease, color 0.28s ease, border-color 0.28s ease !important;
 }
 @keyframes panelIn {
   from { opacity: 0; transform: translateY(14px) scale(0.995); }
@@ -1021,14 +1085,1998 @@ body[data-theme-id="glass"] .modal-sticky-head {
 .bc-result-icon.spin .hae-icon-svg { animation: iconSpin 0.9s linear infinite; }
 @keyframes iconSpin { to { transform: rotate(360deg); } }
 .modal-x [data-icon] .hae-icon-svg { width: 16px; height: 16px; }
-/* Keterbacaan per tema/mode */
-body[data-theme-id="neo"][data-theme="dark"] .hae-icon-svg { filter: invert(0.92); }
-body[data-theme-id="neo"][data-theme="dark"] .btn-primary .hae-icon-svg,
-body[data-theme-id="neo"][data-theme="dark"] .btn-accent .hae-icon-svg,
-body[data-theme-id="neo"][data-theme="dark"] .cu-chip.on .hae-icon-svg,
-body[data-theme-id="neo"][data-theme="dark"] .nav-item.active .hae-icon-svg { filter: none; }
-body[data-theme-id="sunset"] .hae-icon-svg { color: var(--accent); }
-body[data-theme-id="sunset"] .btn-primary .hae-icon-svg,
-body[data-theme-id="sunset"] .btn-accent .hae-icon-svg { color: var(--on-accent); }
-body[data-theme-id="midnight"][data-theme="light"] .hae-icon-svg { filter: drop-shadow(0 1px 2px rgba(22,32,74,0.45)); }
-body[data-theme-id="glass"] .hae-icon-svg { filter: drop-shadow(0 2px 5px rgba(31,45,80,0.28)); }
+/* Keterbacaan ikon with icons untuk SEMUA 25 tema (terpetakan lewat data-icon-style) */
+body[data-icon-style="clean"] .hae-icon-svg { color: var(--icon-color, var(--text)); }
+body[data-icon-style="clean"] .icon-btn .hae-icon-svg,
+body[data-icon-style="clean"] .search-icon .hae-icon-svg,
+body[data-icon-style="clean"] .profile-edit .hae-icon-svg { color: var(--icon-muted, var(--muted)); }
+body[data-icon-style="clean"] .icon-btn:hover .hae-icon-svg { color: var(--icon-color, var(--text)); }
+body[data-icon-style="clean"] .btn-primary .hae-icon-svg,
+body[data-icon-style="clean"] .btn-accent .hae-icon-svg,
+body[data-icon-style="clean"] .tp-check .hae-icon-svg { color: var(--icon-on-accent, var(--on-accent)); }
+
+body[data-icon-style="sunset"] .hae-icon-svg { color: var(--icon-accent, var(--accent)); }
+body[data-icon-style="sunset"] .btn-primary .hae-icon-svg,
+body[data-icon-style="sunset"] .btn-accent .hae-icon-svg,
+body[data-icon-style="sunset"] .tp-check .hae-icon-svg { color: var(--icon-on-accent, var(--on-accent)); }
+
+body[data-icon-style="neo"][data-theme="dark"] .hae-icon-svg {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
+}
+body[data-icon-style="neo"][data-theme="dark"] .hae-icon-svg .wm-a {
+  stroke: var(--icon-color, #f2ecdf);
+}
+body[data-icon-style="neo"][data-theme="light"] .hae-icon-svg {
+  filter: drop-shadow(0 1px 1px rgba(22, 19, 15, 0.18));
+}
+
+body[data-icon-style="midnight"][data-theme="light"] .hae-icon-svg {
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.55)) contrast(1.12);
+}
+body[data-icon-style="midnight"][data-theme="dark"] .hae-icon-svg {
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.5)) brightness(1.08);
+}
+
+body[data-icon-style="glass"][data-theme="light"] .hae-icon-svg {
+  filter: drop-shadow(0 1px 3px rgba(15, 23, 42, 0.38)) contrast(1.08);
+}
+body[data-icon-style="glass"][data-theme="dark"] .hae-icon-svg {
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.55)) brightness(1.12);
+}
+
+body[data-icon-style="pastel"][data-theme="light"] .hae-icon-svg {
+  filter: drop-shadow(0 1px 2px rgba(30, 20, 45, 0.28));
+}
+body[data-icon-style="pastel"][data-theme="dark"] .hae-icon-svg {
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.55)) brightness(1.08);
+}
+
+/* Ikon UI Dashboard, Monitor, Auto Approve, Orca & Sidebar (murni token warna tema) */
+.ui-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  color: inherit;
+  line-height: 1;
+}
+.hae-ui-svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+.ico-ok { color: var(--icon-ok, var(--green)); }
+.ico-warn { color: var(--icon-warn, var(--amber)); }
+.ico-danger { color: var(--icon-danger, var(--red)); }
+.ico-muted { color: var(--icon-muted, var(--muted)); }
+.ico-accent { color: var(--icon-accent, var(--accent)); }
+
+.nav-icon-dash {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--icon-surface, var(--hover-strong));
+  color: var(--icon-accent, var(--accent));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 26px;
+}
+.nav-icon-dash .hae-ui-svg { width: 17px; height: 17px; }
+body[data-theme-id="neo"] .nav-item.active .nav-icon-dash {
+  background: rgba(29, 29, 31, 0.14);
+  color: #1d1d1f;
+}
+.prov-tile .hae-ui-svg { width: 16px; height: 16px; color: currentColor; }
+.hibernate-moon { color: var(--icon-accent, var(--accent)); }
+.hibernate-moon .hae-ui-svg { width: 26px; height: 26px; }
+.dash-tab { display: inline-flex; align-items: center; gap: 6px; }
+.dash-tab-ico .hae-ui-svg { width: 14px; height: 14px; }
+.dash-tab.on .dash-tab-ico { color: var(--icon-accent, var(--accent)); }
+.dash-title-with-ico { display: inline-flex; align-items: center; gap: 7px; }
+.dash-title-with-ico .hae-ui-svg { width: 16px; height: 16px; }
+.kpi-head-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.kpi-icon-badge {
+  width: 26px; height: 26px; border-radius: 8px; flex: 0 0 26px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--icon-surface, var(--hover-strong));
+  color: var(--icon-accent, var(--accent));
+  border: 1px solid var(--border);
+}
+.kpi-icon-badge .hae-ui-svg { width: 14px; height: 14px; }
+.auto-hist-st { display: inline-flex; align-items: center; gap: 4px; }
+.auto-hist-st .hae-ui-svg { width: 13px; height: 13px; }
+.auto-hist-st.ok { color: var(--icon-ok, var(--green)); }
+.auto-hist-st.blocked-sensitive, .auto-hist-st.error { color: var(--icon-danger, var(--red)); }
+.auto-hist-st.needs-approval { color: var(--icon-warn, var(--amber)); }
+.persona-sub, .persona-alert > span, .dq-api-stats, .pp-head-title, .prism-persona-tag {
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.prism-quota-ico { color: var(--icon-accent, var(--accent)); }
+.prism-quota-ico .hae-ui-svg { width: 14px; height: 14px; }
+#cu-model-btn-name { display: inline-flex; align-items: center; gap: 4px; }
+.btn-primary .ui-ico, .btn-accent .ui-ico { color: var(--icon-on-accent, var(--on-accent)); }
+body[data-theme-id="neo"] .btn-accent .ui-ico { color: #1d1d1f; }
+
+
+/* ============ v0.4.0: Multi-Provider (Akun Web + Akun API) ============ */
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 13px; }
+.btn-xs { padding: 4px 10px; font-size: 12px; }
+.list-hint {
+  font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--muted); padding: 0 4px 4px;
+}
+.btn-add-dashed { border-style: dashed; }
+
+/* Tag WEB / API (label mono, bukan warna pelangi) */
+.kind-tag {
+  display: inline-block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px; font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase;
+  padding: 1px 5px; border-radius: 5px;
+  border: 1.5px solid var(--ink);
+  vertical-align: middle; margin-left: 5px;
+  line-height: 1.3;
+}
+.kind-tag.web { background: var(--panel); color: var(--text); }
+.kind-tag.api { background: var(--accent-3); color: var(--on-accent-3, #090b0f); }
+
+/* Kartu akun seragam: drag handle, monogram tile, 2 baris, kuota hero */
+.account-item { gap: 8px; padding: 9px 10px; }
+.account-item[draggable="true"] { cursor: grab; }
+.account-item.dragging { opacity: 0.45; cursor: grabbing; }
+.account-item.drag-over { outline: 2px dashed var(--accent); outline-offset: 2px; }
+/* A4: garis sisip drag reorder — atas/bawah baris target jelas. */
+.account-item.drag-over-top { box-shadow: inset 0 2px 0 var(--accent); }
+.account-item.drag-over-bottom { box-shadow: inset 0 -2px 0 var(--accent); }
+/* A2: mini quota bar per baris akun (muse-switcher / Stacking). */
+.acc-quota-bar { height: 3px; border-radius: 2px; background: var(--panel-2); margin-top: 4px; overflow: hidden; }
+.acc-quota-fill { height: 100%; background: var(--green); border-radius: 2px; }
+.acc-quota-fill.warn { background: var(--amber); }
+.acc-quota-fill.crit { background: var(--red); }
+/* A3: tombol Best Quota di sidebar. */
+.best-quota-btn { margin: 0 12px 6px; justify-content: center; }
+.drag-grip {
+  width: 12px; flex: 0 0 12px; text-align: center;
+  color: var(--muted); opacity: 0.25; font-size: 13px; font-weight: 900;
+  transition: opacity 0.15s;
+}
+.account-item:hover .drag-grip { opacity: 0.85; }
+.prov-tile {
+  width: 34px; height: 34px; flex: 0 0 34px;
+  border-radius: var(--radius-sm);
+  border: var(--bw) solid var(--ink);
+  background: var(--text); color: var(--bg);
+  display: grid; place-items: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 900; font-size: 12px; position: relative;
+}
+.prov-tile.has-photo { background: var(--panel-2); }
+.prov-tile img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: inherit; }
+/* A1: logo provider resmi di tile sidebar (26px) — override ukuran strip
+   44px + matikan hover/drag strip di dalam tile. */
+.prov-tile.has-logo { background: var(--panel-2); }
+.prov-tile .plogo.tile-logo {
+  width: 26px; height: 26px; flex: 0 0 26px;
+  border-radius: 8px; cursor: default;
+}
+.prov-tile .plogo.tile-logo svg { width: 19px; height: 19px; }
+.prov-tile .plogo.tile-logo:hover { transform: none; box-shadow: none; }
+.prov-tile .dot {
+  position: absolute; right: -4px; bottom: -4px;
+  width: 11px; height: 11px; border-radius: 50%;
+  border: 2px solid var(--dot-border); background: #6b7280;
+}
+.prov-tile .dot.on { background: var(--green); }
+.prov-tile .dot.warn { background: var(--amber); }
+.prov-tile .dot.err { background: var(--red); }
+.prov-tile .dot.work { background: var(--accent); animation: dotPulse 1s ease-in-out infinite; }
+
+.account-name-row { display: flex; align-items: center; min-width: 0; }
+.account-name-row .account-name { flex: 0 1 auto; }
+.account-sub {
+  font-size: 11px; color: var(--muted); margin-top: 2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* Kuota hero 3 keadaan */
+.account-quota {
+  margin-left: auto; text-align: right; flex: 0 0 auto;
+  background: none; border: none; color: inherit; padding: 2px 4px;
+  border-radius: 6px; cursor: pointer;
+}
+.account-quota:hover { background: var(--hover-strong); }
+.quota-hero {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px; font-weight: 900; line-height: 1.15;
+}
+.quota-hero.stale { opacity: 0.55; }
+.quota-hero.status-only { font-family: inherit; font-size: 11.5px; font-weight: 800; }
+.quota-sub { font-size: 10px; color: var(--muted); margin-top: 1px; white-space: nowrap; }
+.account-item:hover .account-quota { display: none; }
+
+/* Popover detail kuota */
+.quota-popover {
+  position: fixed; z-index: 65; width: 280px;
+  background: var(--panel); border: var(--bw) solid var(--ink);
+  border-radius: var(--radius); padding: 14px;
+  box-shadow: var(--hard-shadow), 0 16px 40px rgba(0,0,0,0.3);
+  font-size: 12.5px; line-height: 1.5;
+}
+.qp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.qp-title { font-weight: var(--font-weight-strong); font-size: 14px; }
+.qp-row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px dashed var(--border); }
+.qp-row:last-of-type { border-bottom: none; }
+.qp-label { color: var(--muted); }
+.qp-val { font-weight: 700; text-align: right; word-break: break-all; }
+.qp-note { color: var(--muted); font-size: 12px; margin: 8px 0; }
+.qp-actions { display: flex; gap: 8px; margin-top: 10px; }
+.qp-actions .btn { flex: 1; }
+
+/* Add-account two paths & provider grid */
+.path-grid, .prov-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.path-card, .prov-card {
+  display: flex; flex-direction: column; gap: 5px; text-align: left;
+  padding: 14px; background: var(--panel-2); color: var(--text);
+  border: var(--bw) solid var(--ink); border-radius: var(--radius);
+  box-shadow: var(--hard-shadow-sm);
+  transition: transform 0.1s ease, box-shadow 0.1s ease, border-color 0.15s;
+}
+.path-card:hover, .prov-card:hover { transform: translate(-1px, -1px); }
+.path-card:active, .prov-card:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+.path-title { font-size: 15px; font-weight: var(--font-weight-strong); }
+.path-desc { font-size: 12px; color: var(--muted); line-height: 1.45; }
+
+.prov-card { flex-direction: row; align-items: flex-start; gap: 10px; padding: 11px; }
+.prov-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), var(--hard-shadow-sm); }
+.prov-card small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 3px; line-height: 1.35; }
+.prov-mono {
+  width: 32px; height: 32px; flex: 0 0 32px; border-radius: var(--radius-sm);
+  background: var(--text); color: var(--bg); border: 2px solid var(--ink);
+  display: grid; place-items: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 900; font-size: 12px;
+}
+
+.preset-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 7px; }
+.preset-chip {
+  border: var(--bw) solid var(--border); background: var(--panel); color: var(--text);
+  border-radius: 999px; padding: 3px 11px; font-size: 11.5px; font-weight: 700;
+}
+.preset-chip:hover { border-color: var(--accent); }
+.key-input-row, .folder-pick-row { display: flex; gap: 7px; align-items: center; }
+.key-input-row input, .folder-pick-row input { flex: 1; min-width: 0; }
+.api-test-status {
+  padding: 10px 12px; border-radius: var(--radius-sm);
+  border: var(--bw) solid var(--ink); font-size: 12.5px; font-weight: 700;
+  margin-top: 10px; line-height: 1.45;
+}
+.api-test-status.ok { background: var(--ok-bg); color: var(--ok-text); }
+.api-test-status.err { background: var(--fail-bg); color: var(--fail-text); }
+.api-test-status.wait { background: var(--wait-bg); color: var(--wait-text); }
+.api-warn-note { font-size: 11.5px; color: var(--muted); margin-top: 10px; line-height: 1.45; }
+
+/* Backup box in settings */
+.backup-box {
+  background: var(--panel-2); border: var(--bw) solid var(--border);
+  border-radius: var(--radius); padding: 14px; margin-bottom: 14px;
+}
+.backup-box .settings-sub { margin-bottom: 10px; }
+.backup-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+
+/* Panel Akun API 1-on-1 */
+#api-chat {
+  flex: 1; display: flex; flex-direction: column; min-height: 0;
+  background: var(--bg); background-image: var(--bg-texture); background-size: 22px 22px;
+}
+.api-head {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 18px; border-bottom: var(--bw) solid var(--border);
+  background: var(--topbar-bg);
+}
+.api-head-group { display: flex; align-items: center; gap: 6px; }
+.api-inline-label { font-size: 12px; font-weight: 800; color: var(--muted); }
+.api-model-input {
+  width: 190px; background: var(--panel); color: var(--text);
+  border: var(--bw) solid var(--border); border-radius: var(--radius-sm);
+  padding: 5px 9px; outline: none;
+}
+.api-model-input:focus { border-color: var(--accent); }
+.api-folder-group { max-width: 340px; }
+.api-folder-label {
+  font-size: 12px; color: var(--muted); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; max-width: 220px;
+}
+.api-head-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.cost-chip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px; font-weight: 800; padding: 3px 10px; border-radius: 999px;
+  background: var(--panel); border: var(--bw) solid var(--ink);
+  white-space: nowrap;
+}
+
+/* Chat Utama multi-provider */
+.cu-head { flex-direction: column; align-items: stretch; gap: 6px; }
+.cu-head-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cu-iso-note { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+.cu-composer-wrap, .api-composer-wrap { position: relative; }
+.cu-estimate {
+  padding: 6px 18px 0; font-size: 12px; font-weight: 700; color: var(--muted);
+  min-height: 0;
+}
+.cu-estimate:empty { display: none; }
+.context-chips {
+  display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 18px 0;
+}
+.ctx-chip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+  background: var(--panel); border: 1.5px solid var(--ink);
+}
+.mention-popup {
+  position: absolute; left: 18px; bottom: calc(100% + 4px); z-index: 30;
+  min-width: 300px; max-width: 440px; max-height: 240px; overflow-y: auto;
+  background: var(--panel); border: var(--bw) solid var(--ink);
+  border-radius: var(--radius); box-shadow: var(--hard-shadow);
+  padding: 6px;
+}
+.mention-sec {
+  font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--muted); padding: 4px 8px 2px;
+}
+.mention-opt {
+  display: flex; align-items: center; gap: 7px; width: 100%;
+  text-align: left; background: none; border: none; color: var(--text);
+  padding: 7px 9px; border-radius: var(--radius-sm); font-size: 13px; font-weight: 700;
+}
+.mention-opt:hover { background: var(--hover-strong); }
+.mention-opt-right {
+  margin-left: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px; color: var(--muted);
+}
+.mention-note { font-size: 11px; color: var(--muted); padding: 5px 8px; border-top: 1px dashed var(--border); margin-top: 4px; }
+
+/* Reply slots terkunci urutan mention */
+.cu-turn { display: flex; flex-direction: column; gap: 10px; }
+.cu-slots { display: flex; flex-direction: column; gap: 10px; }
+.cu-slot { max-width: 82%; }
+.cu-slot-model { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--muted); font-weight: 600; margin-left: 4px; }
+.cu-slot-foot {
+  margin-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px; color: var(--muted);
+}
+.cu-slot-btn {
+  font-family: inherit; font-size: 11px; font-weight: 800;
+  padding: 2px 9px; border-radius: 7px;
+  border: 1.5px solid var(--ink); background: var(--accent-3); color: var(--on-accent-3, #090b0f);
+}
+.cu-slot-btn.stop { background: var(--fail-bg); color: var(--fail-text); }
+.cu-slot-btn:hover { filter: brightness(1.06); }
+.cu-turn-summary {
+  font-size: 11.5px; font-weight: 700; color: var(--muted);
+  padding-left: 44px;
+}
+
+/* Checklist tahapan jujur untuk Web slot */
+.web-steps { font-size: 12.5px; line-height: 1.75; }
+.web-step { display: flex; align-items: center; gap: 6px; font-weight: 700; }
+.web-step.done { opacity: 0.5; text-decoration: line-through; }
+.web-step.active { color: var(--accent); }
+.web-partial {
+  margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border);
+  white-space: pre-wrap;
+}
+
+/* Block cursor streaming API */
+.api-cursor {
+  display: inline-block; width: 8px; height: 14px;
+  background: var(--text); vertical-align: -2px; margin-left: 2px;
+  animation: apiCursorBlink 0.8s steps(1) infinite;
+}
+@keyframes apiCursorBlink { 50% { opacity: 0; } }
+.slot-rejected-note {
+  margin-top: 6px; font-size: 11.5px; color: var(--icon-warn, var(--amber)); font-weight: 700;
+  display: flex; align-items: center; gap: 5px;
+}
+.slot-err-text { color: var(--icon-danger, var(--red)); font-weight: 600; display: inline-flex; align-items: center; gap: 5px; }
+.slot-stopped-text { color: var(--muted); font-style: italic; }
+
+
+/* =====================================================================
+ * v0.4.0 Run 3 — Dashboard Kuota, Monitor 7 Hari, Auto Approve,
+ * Chat Bar Obsidian Prism, Pixel Companion Original, & Fitur Orca.
+ * Menggunakan CSS variables bawaan tanpa menyentuh 6 tema / animasi lama.
+ * ===================================================================== */
+
+/* Motion Level global control (hanya mengendalikan komponen v0.4.0 + reduced motion) */
+body[data-motion-level="off"] .pixel-companion-dock,
+body[data-motion-level="off"] .pixel-companion-dock .pc-svg,
+body[data-motion-level="off"] .pixel-companion-dock .pixel-sprite,
+body[data-motion-level="off"] .pixel-heart,
+body[data-motion-level="off"] .prism-dot,
+body[data-motion-level="off"] .needs-you-badge {
+  animation: none !important;
+  transition: none !important;
+}
+body[data-motion-level="off"] .pixel-companion-dock { left: 12px; }
+body[data-motion-level="off"] .pixel-heart { display: none; }
+body[data-motion-level="subtle"] .pixel-companion-dock { animation-duration: 44s; }
+body[data-motion-level="subtle"] .pixel-companion-dock .pc-svg { animation-duration: 3.6s; }
+body[data-motion-level="ultra"] .pixel-companion-dock { animation-duration: 16s; }
+body[data-motion-level="ultra"] .pixel-companion-dock .pc-svg { animation-duration: 1.2s; }
+
+/* Sidebar badges ("Butuh kamu" + nav dashboard) */
+.nav-needs-badge {
+  margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px;
+  border-radius: 999px; background: var(--red); color: #fff;
+  font-size: 11px; font-weight: 900; display: grid; place-items: center;
+  border: 1.5px solid var(--ink);
+}
+.needs-you-badge {
+  display: inline-block; margin-left: 5px; padding: 1px 6px;
+  border-radius: 999px; font-size: 9.5px; font-weight: 900;
+  background: var(--fail-bg); color: var(--fail-text);
+  border: 1.5px solid var(--red); white-space: nowrap;
+  letter-spacing: 0.02em;
+}
+.account-item.needs-you { border-color: var(--red); }
+
+/* Hot-Swap Handoff Banner */
+.handoff-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 16px; background: var(--wait-bg); color: var(--wait-text);
+  border-bottom: var(--bw) solid var(--ink); font-size: 12.5px; font-weight: 700;
+}
+.handoff-bar-actions { display: flex; gap: 6px; flex: 0 0 auto; }
+.hotswap-preview {
+  padding: 10px 12px; border-radius: var(--radius-sm);
+  background: var(--panel-2); border: var(--bw) solid var(--border);
+  font-size: 12.5px; line-height: 1.55; margin-top: 8px;
+}
+
+/* Hibernated Web Slot View (status jujur: tidur, butuh bangun dulu) */
+#hibernated-view {
+  flex: 1; display: grid; place-items: center; padding: 28px;
+  background: var(--bg); background-image: var(--bg-texture); background-size: 22px 22px;
+}
+.hibernate-card {
+  max-width: 460px; width: 100%; text-align: center; padding: 28px 26px;
+  background: var(--panel); border: var(--bw) solid var(--ink);
+  border-radius: var(--radius); box-shadow: var(--hard-shadow);
+}
+.hibernate-moon {
+  width: 56px; height: 56px; margin: 0 auto 12px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 26px;
+  background: var(--panel-2); border: var(--bw) solid var(--ink);
+}
+.hibernate-pill {
+  display: inline-block; margin: 8px 0 12px; padding: 4px 12px;
+  border-radius: 999px; font-size: 12px; font-weight: 800;
+  background: var(--wait-bg); color: var(--wait-text);
+  border: 1.5px solid var(--ink);
+}
+.hibernate-desc { font-size: 13px; color: var(--muted); line-height: 1.55; margin: 0 0 10px; }
+.hibernate-url {
+  font-size: 11px; color: var(--muted); background: var(--panel-2);
+  padding: 6px 10px; border-radius: var(--radius-sm); margin-bottom: 16px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.hibernate-actions { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+
+/* Dashboard & Monitor Panel */
+#dashboard-panel {
+  flex: 1; display: flex; flex-direction: column; min-height: 0;
+  background: var(--bg); background-image: var(--bg-texture); background-size: 22px 22px;
+}
+.dash-tabs {
+  display: flex; align-items: center; gap: 6px; padding: 10px 18px;
+  border-bottom: var(--bw) solid var(--border); background: var(--topbar-bg);
+  flex-wrap: wrap;
+}
+.dash-tab {
+  padding: 6px 13px; border-radius: var(--radius-sm);
+  border: var(--bw) solid transparent; background: transparent; color: var(--muted);
+  font-size: 12.5px; font-weight: 800; cursor: pointer;
+}
+.dash-tab:hover { background: var(--hover-strong); color: var(--text); }
+.dash-tab.on {
+  background: var(--panel); color: var(--text);
+  border-color: var(--ink); box-shadow: var(--hard-shadow-sm);
+}
+.dash-tabs-right { margin-left: auto; }
+.dash-pane {
+  flex: 1; overflow-y: auto; padding: 18px 20px 28px;
+  display: flex; flex-direction: column; gap: 14px;
+}
+.dash-section-head h3 { margin: 0 0 4px; font-size: 16px; }
+.dash-sub { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.dash-sub-inline { font-size: 11.5px; color: var(--muted); }
+.dash-empty {
+  padding: 22px; text-align: center; color: var(--muted); font-size: 13px;
+  background: var(--panel); border: var(--bw) dashed var(--border);
+  border-radius: var(--radius);
+}
+.dash-card {
+  background: var(--panel); border: var(--bw) solid var(--ink);
+  border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--card-shadow);
+}
+.dash-card-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; margin-bottom: 10px; flex-wrap: wrap;
+}
+.dash-card-head h4 { margin: 0; font-size: 14px; }
+
+/* Quota Grid Cards */
+.dash-quota-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px;
+}
+.dq-card {
+  background: var(--panel); border: var(--bw) solid var(--ink);
+  border-radius: var(--radius); padding: 13px 14px; box-shadow: var(--card-shadow);
+  display: flex; flex-direction: column; gap: 10px;
+}
+.dq-head { display: flex; align-items: center; gap: 10px; }
+.dq-title-wrap { flex: 1; min-width: 0; }
+.dq-name { font-weight: 800; font-size: 13.5px; display: flex; align-items: center; gap: 4px; }
+.dq-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.health-pill {
+  font-size: 10.5px; font-weight: 900; padding: 2px 8px; border-radius: 999px;
+  border: 1.5px solid var(--ink); text-transform: uppercase; letter-spacing: 0.04em;
+}
+.health-pill.healthy { background: var(--ok-bg); color: var(--ok-text); }
+.health-pill.warning, .health-pill.stale { background: var(--wait-bg); color: var(--wait-text); }
+.health-pill.critical { background: var(--fail-bg); color: var(--fail-text); }
+.health-pill.unknown, .health-pill.status { background: var(--panel-2); color: var(--muted); }
+
+.dq-bars { display: flex; flex-direction: column; gap: 8px; }
+.dq-bar-head {
+  display: flex; justify-content: space-between; font-size: 11.5px; margin-bottom: 4px;
+}
+.dq-track {
+  height: 7px; border-radius: 999px; background: var(--panel-2);
+  border: 1px solid var(--border); overflow: hidden;
+}
+.dq-fill {
+  height: 100%; border-radius: 999px;
+  background: var(--icon-accent, var(--accent));
+  transition: width 0.25s ease;
+}
+.dq-fill.warn { background: var(--icon-warn, var(--amber)); }
+.dq-fill.crit { background: var(--icon-danger, var(--red)); }
+.dq-api-stats { font-size: 11px; color: var(--muted); line-height: 1.55; }
+.dq-unknown { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.dq-big { font-size: 26px; font-weight: 900; color: var(--muted); }
+.dq-note { font-size: 12px; color: var(--muted); line-height: 1.45; margin: 0; }
+.dq-diag { font-size: 11px; color: var(--muted); line-height: 1.5; margin-top: 8px; padding: 6px 8px; border: 1px dashed var(--border); border-radius: 8px; word-break: break-word; }
+.qp-note + .dq-diag { margin-top: 8px; }
+.dq-actions { display: flex; gap: 6px; margin-top: auto; }
+
+/* Monitor KPI + Canvas Chart + Account Status Rows */
+.dash-kpi-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
+}
+.kpi-card {
+  background: var(--panel); border: var(--bw) solid var(--ink);
+  border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--card-shadow);
+}
+.kpi-label { font-size: 11px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.kpi-val { font-size: 24px; font-weight: 900; margin: 4px 0 2px; }
+.kpi-sub { font-size: 11px; color: var(--muted); }
+.dash-chart-wrap { width: 100%; overflow: hidden; }
+.dash-mon-list { display: flex; flex-direction: column; gap: 8px; }
+.mon-row {
+  display: flex; align-items: center; gap: 10px; padding: 9px 11px;
+  background: var(--panel-2); border: var(--bw) solid var(--border);
+  border-radius: var(--radius-sm); flex-wrap: wrap;
+}
+.mon-meta { flex: 1; min-width: 200px; }
+.mon-name { font-weight: 800; font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mon-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.mon-status {
+  font-size: 10.5px; font-weight: 800; padding: 1px 7px; border-radius: 999px;
+  border: 1.5px solid var(--ink);
+}
+.mon-status.st-work { background: var(--ok-bg); color: var(--ok-text); }
+.mon-status.st-sleep { background: var(--wait-bg); color: var(--wait-text); }
+.mon-status.st-idle { background: var(--panel); color: var(--muted); }
+.mon-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* Auto Approve Berkategori */
+.approve-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px;
+}
+.approve-item {
+  display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px;
+  background: var(--panel-2); border: var(--bw) solid var(--border);
+  border-radius: var(--radius-sm); cursor: pointer;
+}
+.approve-item input { margin-top: 3px; }
+.approve-item strong { display: block; font-size: 13px; margin-bottom: 3px; }
+.approve-item small { display: block; font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+.approve-locked-card { border-color: var(--red); }
+.approve-item.locked { opacity: 0.85; cursor: not-allowed; border-style: dashed; }
+.lock-pill {
+  display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 5px;
+  font-size: 9.5px; font-weight: 900; background: var(--fail-bg); color: var(--fail-text);
+  border: 1px solid var(--red); vertical-align: middle;
+}
+
+/* Orca: Bots Persona & Scheduled Automations */
+.dash-persona-list, .dash-auto-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.persona-card, .auto-card {
+  background: var(--panel-2); border: var(--bw) solid var(--border);
+  border-radius: var(--radius-sm); padding: 11px 13px;
+}
+.persona-head { display: flex; align-items: center; gap: 10px; }
+.persona-meta { flex: 1; min-width: 0; }
+.persona-name { font-weight: 800; font-size: 13.5px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.persona-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.persona-mem {
+  margin-top: 8px; font-size: 12px; line-height: 1.5; white-space: pre-wrap;
+  background: var(--panel); padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--border);
+}
+.persona-mem .muted { color: var(--muted); font-style: italic; }
+.persona-alert {
+  margin-top: 8px; padding: 6px 10px; border-radius: 8px;
+  background: var(--fail-bg); color: var(--fail-text); font-size: 12px; font-weight: 700;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.auto-card.off { opacity: 0.72; }
+.auto-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.auto-toggle-wrap { display: flex; align-items: center; gap: 7px; cursor: pointer; font-size: 13px; }
+.auto-sched { font-size: 11px; color: var(--muted); }
+.auto-btns { margin-left: auto; display: flex; gap: 6px; }
+.auto-prompt {
+  margin-top: 7px; font-size: 12px; color: var(--text);
+  background: var(--panel); padding: 7px 9px; border-radius: 7px;
+  border: 1px solid var(--border);
+}
+.auto-history { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.auto-hist-row {
+  display: flex; align-items: center; gap: 8px; font-size: 11.5px;
+  padding: 4px 7px; border-radius: 6px; background: var(--panel);
+}
+.auto-hist-st { font-weight: 800; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; }
+.auto-hist-st.ok { color: var(--icon-ok, var(--green)); }
+.auto-hist-st.blocked-sensitive, .auto-hist-st.error { color: var(--icon-danger, var(--red)); }
+.auto-hist-st.needs-approval { color: var(--icon-warn, var(--amber)); }
+.auto-hist-msg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.auto-hist-ts { font-size: 10.5px; color: var(--muted); flex: 0 0 auto; }
+.auto-hist-empty { margin-top: 6px; font-size: 11px; color: var(--muted); font-style: italic; }
+.auto-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+/* Context Chip removable x */
+.ctx-chip { display: inline-flex; align-items: center; gap: 5px; }
+.ctx-chip-x {
+  background: none; border: none; color: var(--muted); font-size: 13px;
+  font-weight: 900; line-height: 1; padding: 0 2px; cursor: pointer;
+}
+.ctx-chip-x:hover { color: var(--red); }
+
+/* Obsidian Prism Chat Bar (Model Picker + Quota Popup + Accent Follow Model) */
+.prism-bar {
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+  padding: 6px 18px 10px;
+  background: var(--topbar-bg);
+}
+/* Simetri pill (v0.4.2, 12 Des 22:18 WIB): logo 44px bikin pill model
+   jauh lebih tinggi dari pill Kuota — bar jadi timpang. Semua pill di
+   prism bar dipaksa setinggi yang sama (44px) dan isinya rata tengah. */
+/* (v0.4.2, 12 Des 22:18 WIB): pill model & pill Kuota HARUS sama tinggi.
+   Dulu cuma min-height 44px — pill model berisi logo 44px + padding jadi
+   54px sementara pill Kuota 44px, bar jadi miring. Sekarang tinggi tetap
+   48px untuk keduanya; logo di dalam pill diperkecil ke 36px supaya muat
+   (36 + padding 8 + border 3 = 47 ≤ 48). Logo BESAR 44px tetap ada di
+   strip 8 logo resmi di sebelahnya — itu yang interaktif & bisa digeser. */
+.prism-bar .prism-pill { min-height: 44px; height: 48px; }
+.prism-bar .prism-quota-btn { min-height: 44px; height: 48px; }
+.prism-bar .prism-pill .plogo { width: 36px; height: 36px; flex-basis: 36px; }
+.prism-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 999px;
+  background: var(--panel); color: var(--text);
+  border: 1.5px solid var(--ink); font-size: 12px; font-weight: 800;
+  cursor: pointer; transition: border-color 0.15s, transform 0.1s;
+}
+.prism-pill:hover { border-color: var(--chat-accent, var(--accent)); transform: translateY(-1px); }
+.prism-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--chat-accent, var(--accent));
+  box-shadow: 0 0 6px var(--chat-accent, var(--accent));
+}
+.prism-badge {
+  font-size: 9.5px; font-weight: 900; padding: 1px 6px; border-radius: 5px;
+  text-transform: uppercase; letter-spacing: 0.05em;
+  background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+}
+.prism-badge.tone-pro { background: var(--chat-accent, var(--accent)); color: var(--on-accent); }
+.prism-badge.tone-fast { background: var(--ok-bg); color: var(--ok-text); }
+.prism-badge.tone-reasoning { background: var(--wait-bg); color: var(--wait-text); }
+.prism-badge.tone-local { background: var(--panel-2); color: var(--icon-warn, var(--amber)); }
+.prism-badge.tone-muted { background: var(--panel-2); color: var(--muted); }
+.prism-effort-pill {
+  font-size: 10px; font-weight: 800; color: var(--icon-accent, var(--accent));
+  padding-left: 2px;
+}
+.prism-caret { opacity: 0.65; font-size: 11px; }
+.prism-quota-ico { color: var(--icon-accent, var(--accent)); font-size: 13px; }
+.prism-spacer { flex: 1; }
+.prism-bar-hint, .prism-persona-tag { font-size: 11px; color: var(--muted); font-weight: 700; }
+
+/* Shared Obsidian Prism Popovers (Model Picker + Quota/Overview Popup) */
+.prism-popover {
+  position: fixed; z-index: 70; width: 310px;
+  background: var(--panel); border: var(--bw) solid var(--ink);
+  border-radius: var(--radius); padding: 12px;
+  box-shadow: var(--hard-shadow), 0 18px 44px rgba(0, 0, 0, 0.35);
+  font-size: 12.5px;
+}
+.prism-quota-pop { width: 360px; max-height: 460px; overflow-y: auto; }
+.pp-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-weight: 800; font-size: 13px; margin-bottom: 8px;
+}
+.pp-sec { font-weight: 800; margin-bottom: 6px; }
+.pp-note { font-size: 12px; color: var(--muted); line-height: 1.45; margin-bottom: 10px; }
+.pp-list { display: flex; flex-direction: column; gap: 3px; max-height: 190px; overflow-y: auto; margin-bottom: 8px; }
+.pp-model-opt {
+  display: flex; align-items: center; gap: 7px; width: 100%;
+  padding: 6px 8px; border-radius: 8px; border: 1.5px solid transparent;
+  background: transparent; color: var(--text); text-align: left; cursor: pointer;
+}
+.pp-model-opt:hover { background: var(--hover-strong); }
+.pp-model-opt.on { background: var(--panel-2); border-color: var(--chat-accent, var(--accent)); }
+.pp-check { width: 14px; font-weight: 900; color: var(--chat-accent, var(--accent)); }
+.pp-m-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.pp-custom-row { display: flex; gap: 6px; margin-bottom: 10px; }
+.pp-custom-row input {
+  flex: 1; min-width: 0; background: var(--panel-2); color: var(--text);
+  border: 1.5px solid var(--border); border-radius: 7px; padding: 4px 8px; font-size: 12px;
+}
+.pp-effort-box {
+  padding: 8px 10px; border-radius: 9px; background: var(--panel-2);
+  border: 1px solid var(--border); margin-bottom: 10px;
+}
+.pp-effort-head { display: flex; justify-content: space-between; font-size: 11.5px; margin-bottom: 5px; }
+.pp-effort-box input[type="range"] { width: 100%; accent-color: var(--chat-accent, var(--accent)); }
+.pp-effort-ticks { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); }
+.pp-foot { margin-top: 4px; }
+
+/* Quota & Overview Popup Tabs + Heatmap */
+.pq-tabs { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+.pq-tab {
+  padding: 4px 10px; border-radius: 7px; border: 1.5px solid transparent;
+  background: transparent; color: var(--muted); font-size: 12px; font-weight: 800; cursor: pointer;
+}
+.pq-tab.on { background: var(--panel-2); color: var(--text); border-color: var(--ink); }
+.pq-close {
+  margin-left: auto; background: none; border: none; color: var(--muted);
+  font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 6px;
+  min-width: 24px; min-height: 24px; display: inline-flex; align-items: center; justify-content: center;
+}
+.pq-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
+.pq-pool {
+  padding: 9px 10px; border-radius: 9px; background: var(--panel-2);
+  border: 1px solid var(--border); display: flex; flex-direction: column; gap: 5px;
+}
+.pq-pool-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.pq-bar-row { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+.pq-pool-sub { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+.pq-foot { display: flex; gap: 8px; }
+.pq-foot .btn { flex: 1; }
+
+.pq-ov-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 10px; }
+.pq-ov-stat {
+  background: var(--panel-2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px;
+}
+.pq-ov-stat span { font-size: 10.5px; color: var(--muted); }
+.pq-ov-stat strong { font-size: 16px; }
+.pq-fav { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.pq-heat-label { font-size: 11px; font-weight: 800; color: var(--muted); margin-bottom: 5px; }
+.pq-heatmap {
+  display: grid; grid-template-columns: repeat(15, 1fr); gap: 3px; margin-bottom: 10px;
+}
+.hm-cell {
+  aspect-ratio: 1; border-radius: 3px; background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+.hm-cell.lv-1 { background: color-mix(in srgb, var(--chat-accent, var(--accent)) 30%, var(--panel-2)); }
+.hm-cell.lv-2 { background: color-mix(in srgb, var(--chat-accent, var(--accent)) 55%, var(--panel-2)); }
+.hm-cell.lv-3 { background: color-mix(in srgb, var(--chat-accent, var(--accent)) 80%, var(--panel-2)); }
+.hm-cell.lv-4 { background: var(--chat-accent, var(--accent)); }
+.pq-fun {
+  padding: 8px 10px; border-radius: 8px; background: var(--panel-2);
+  border: 1px dashed var(--border); font-size: 11.5px; color: var(--text); line-height: 1.45;
+}
+
+/* Pixel Companion "Musi" v0.4.3 — adaptasi Obsidian Prism (GPL-3.0).
+   Tata-bahasa Prism: grid 16x10, PX=3 (48x30 px), pupil vertikal 1x2,
+   shade, tanpa outline, TICK 100ms, doze 400ms. Sprite 9 provider
+   digambar ulang dalam tata-bahasa ini (pixel-companion.js).
+   Dock berpatroli kiri-kanan (CSS pcPatrol), kaki melangkah 2 frame
+   (.step-b), lompat (.jumping) & hati (.show-heart). Kepiting mini
+   (.mini-crab) patroli lebih cepat + sesekali dash.
+   Ringan: animasi CSS + 1 interval 100ms; pause saat hidden
+   (body.pc-paused), hormati prefers-reduced-motion + motionLevel off. */
+.pixel-companion-dock {
+  position: absolute; left: 12px; top: -30px; z-index: 12;
+  display: inline-flex; align-items: flex-end; gap: 7px;
+  pointer-events: auto; user-select: none;
+  --pc-flip: 1;
+  animation: pcPatrol 30s ease-in-out infinite alternate;
+  cursor: grab; touch-action: none;
+}
+.pixel-companion-dock.working { animation-duration: 14s; }
+/* Tumpukan diam: patrol berhenti, posisi dibekukan inline (freezeDock). */
+.pixel-companion-dock.stacked { animation: none; }
+/* Lapisan window-level untuk drag / angkat / lempar / tumpuk.
+   Companion yang diangkat pindah ke sini (position: fixed) supaya bisa
+   dibawa ke mana saja — termasuk bertemu companion dari view lain. */
+#pixel-playground {
+  position: fixed; inset: 0; z-index: 300; pointer-events: none;
+}
+#pixel-playground .pixel-companion-dock { pointer-events: auto; }
+.pixel-companion-dock.free {
+  position: fixed; animation: none; z-index: 301;
+}
+.pixel-companion-dock.held { cursor: grabbing; }
+.pixel-companion-dock.held .pixel-sprite { transform: rotate(-6deg) scale(1.08); }
+/* Doze (tidur): napas pelan; sewot: miring; mendarat: gepeng sekejap. */
+.pixel-companion-dock.dozing .pc-svg { animation-duration: 4s; }
+.pixel-companion-dock.grumpy .pixel-sprite { transform: rotate(-8deg); }
+.pixel-companion-dock.landed .pixel-sprite { animation: pcLand 0.18s ease-out; }
+/* Kepiting mini: kecil (36x18), patroli cepat, dash sesekali. */
+.pixel-companion-dock.mini-crab {
+  top: -18px;
+  animation-name: pcPatrolCrab;
+  animation-duration: 12s;
+}
+.pixel-companion-dock.mini-crab .pc-svg { animation-duration: 0.9s; }
+.pixel-companion-dock.mini-crab.dashing { animation-duration: 5s; }
+.pixel-companion-dock.facing-left { --pc-flip: -1; }
+.pixel-sprite { display: block; flex: 0 0 auto; }
+.pixel-companion-dock .pc-svg {
+  display: block; image-rendering: pixelated;
+  animation: pcBob 2.4s ease-in-out infinite;
+}
+.pixel-companion-dock.working .pc-svg { animation-duration: 0.6s; }
+.pixel-companion-dock .pc-legs-b { display: none; }
+.pixel-companion-dock.step-b .pc-legs-a { display: none; }
+.pixel-companion-dock.step-b .pc-legs-b { display: inline; }
+.pixel-companion-dock.jumping .pixel-sprite { animation: pcJump 0.55s ease-out; }
+.pixel-heart {
+  position: absolute; left: 5px; bottom: 100%; margin-bottom: 1px;
+  opacity: 0; pointer-events: none; line-height: 0;
+}
+.pixel-heart.show-heart { animation: pcHeartFloat 1.2s ease-out forwards; }
+.pixel-bubble {
+  font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+  background: var(--panel); color: var(--muted); border: 1.5px solid var(--ink);
+  margin-bottom: 4px; opacity: 0.9; white-space: nowrap;
+}
+@keyframes pcPatrol {
+  from { left: 12px; }
+  to { left: max(12px, calc(100% - 140px)); }
+}
+@keyframes pcPatrolCrab {
+  from { left: 12px; }
+  to { left: max(12px, calc(100% - 48px)); }
+}
+@keyframes pcLand {
+  0% { transform: scale(1, 1); }
+  40% { transform: scale(1.15, 0.65); }
+  100% { transform: scale(1, 1); }
+}
+@keyframes pcBob {
+  0%, 100% { transform: translateY(0) scaleX(var(--pc-flip, 1)); }
+  50% { transform: translateY(-2px) scaleX(var(--pc-flip, 1)); }
+}
+@keyframes pcJump {
+  0% { transform: translateY(0); }
+  40% { transform: translateY(-9px); }
+  100% { transform: translateY(0); }
+}
+@keyframes pcHeartFloat {
+  0% { opacity: 0; transform: translateY(4px) scale(0.6); }
+  25% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(-12px) scale(1); }
+}
+/* Pause saat window hidden (JS: visibilitychange -> body.pc-paused). */
+body.pc-paused .pixel-companion-dock,
+body.pc-paused .pixel-companion-dock .pc-svg,
+body.pc-paused .pixel-companion-dock .pixel-sprite,
+body.pc-paused .pixel-heart {
+  animation-play-state: paused !important;
+}
+/* Hormati prefers-reduced-motion (sistem): companion diam di tempat. */
+@media (prefers-reduced-motion: reduce) {
+  .pixel-companion-dock,
+  .pixel-companion-dock .pc-svg,
+  .pixel-companion-dock .pixel-sprite,
+  .pixel-heart {
+    animation: none !important;
+  }
+  .pixel-companion-dock { left: 12px; }
+  .pixel-heart { display: none; }
+}
+
+/* Buku Codex Companion (Pengaturan) — adaptasi Prism, 18 interaksi. */
+.companion-codex { display: grid; gap: 8px; }
+.codex-bond { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; }
+.codex-bond .codex-lv { padding: 2px 9px; border-radius: 999px; border: 1.5px solid var(--ink); background: var(--panel-2); }
+.codex-bar { flex: 1 1 120px; height: 8px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); overflow: hidden; }
+.codex-bar > i { display: block; height: 100%; background: var(--chat-accent, var(--accent)); }
+.codex-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.codex-item { display: flex; gap: 6px; align-items: baseline; padding: 6px 8px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--border); font-size: 11.5px; line-height: 1.35; }
+.codex-item .codex-mark { font-weight: 900; flex: 0 0 auto; }
+.codex-item.done .codex-mark { color: var(--chat-accent, var(--accent)); }
+.codex-item.locked { opacity: 0.62; }
+.codex-item .codex-xp { margin-left: auto; font-weight: 800; color: var(--muted); white-space: nowrap; }
+.codex-item .codex-hint { display: block; font-size: 10.5px; color: var(--muted); }
+
+
+/* =====================================================================
+ * v0.4.0 Run 4 — 19 Tema ASCII (Batch 1/2/3 = 25 total), Custom Theme
+ * Studio (Bubble, Composer, Avatar, Live Wallpaper + Veil), Animasi
+ * Ambient Sisi, Tepi Chat Bar 64px, & Logo Provider Beranimasi.
+ * Palet 19 tema diambil dari nilai asli erlttt0/antigravity-ascii-wallpapers (MIT).
+ * ===================================================================== */
+
+/* Background canvas + live wallpaper + veil layer (80–88% keterbacaan) */
+#bg-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background: transparent;
+}
+body.bg-fx-ready #bg-layer,
+body.has-live-wp #bg-layer {
+  background: var(--bg);
+}
+#live-wp-img,
+#live-wp-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+}
+#bg-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  transition: opacity 0.25s ease;
+}
+#bg-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: var(--bg);
+  opacity: 0;
+  transition: opacity 0.25s ease, background-color 0.25s ease;
+}
+body.has-live-wp #bg-veil {
+  opacity: var(--veil-opacity, 0.84);
+}
+body.bg-fx-ready:not(.has-live-wp) #bg-veil {
+  opacity: calc(var(--veil-opacity, 0.84) * 0.45);
+}
+#app {
+  position: relative;
+  z-index: 1;
+}
+/* Panel utama HANYA transparan ketika canvas/wallpaper benar-benar berhasil render (anti-blank) */
+body.bg-fx-ready #chat-utama,
+body.bg-fx-ready #api-chat,
+body.bg-fx-ready #dashboard-panel,
+body.bg-fx-ready #empty-state,
+body.bg-fx-ready #hibernated-view,
+body.has-live-wp #chat-utama,
+body.has-live-wp #api-chat,
+body.has-live-wp #dashboard-panel,
+body.has-live-wp #empty-state,
+body.has-live-wp #hibernated-view {
+  background: transparent;
+  background-image: none;
+}
+body.has-live-wp #sidebar,
+body.bg-fx-ready #sidebar {
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+body.has-live-wp #topbar,
+body.bg-fx-ready #topbar,
+body.has-live-wp .api-head,
+body.bg-fx-ready .api-head,
+body.has-live-wp .prism-bar,
+body.bg-fx-ready .prism-bar {
+  background: color-mix(in srgb, var(--bg) 84%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+/* Modal selalu solid (tanpa nested backdrop-filter agar compositor macOS Metal tidak pernah blank) */
+body.has-bg-fx .modal,
+body.bg-fx-ready .modal,
+body.has-live-wp .modal {
+  background: color-mix(in srgb, var(--bg) 92%, var(--panel));
+}
+
+/* ============ Shared base rules untuk 19 tema ASCII ============ */
+body[data-ascii-theme="true"] {
+  --bw: 1.5px;
+  --radius: 16px;
+  --radius-sm: 11px;
+  --bg-texture: none;
+  --font-weight-strong: 700;
+  --hard-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  --hard-shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.22);
+  --card-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+body[data-ascii-theme="true"][data-theme="light"] {
+  --hard-shadow: 0 10px 26px rgba(15, 23, 42, 0.14);
+  --hard-shadow-sm: 0 4px 12px rgba(15, 23, 42, 0.09);
+  --card-shadow: 0 6px 20px rgba(15, 23, 42, 0.10);
+}
+
+/* ---------- BATCH 1 (5 tema: TikTok @hneoz / build-tema-tiktok.py) ---------- */
+/* 1. Hujan Digital (Digital Rain) */
+body[data-theme-id="digital-rain"][data-theme="dark"] {
+  --bg: #031207; --panel: rgba(10, 46, 18, 0.86); --panel-2: rgba(14, 58, 24, 0.88);
+  --border: rgba(0, 255, 102, 0.28); --ink: rgba(0, 255, 102, 0.42);
+  --text: #c8f5d2; --muted: #7fb98d; --accent: #00ff66; --accent-2: #7dffb0; --accent-3: #00ff66;
+  --on-accent: #031207; --green: #00ff66; --sidebar-bg: rgba(3, 18, 7, 0.90);
+  --hover: rgba(0, 255, 102, 0.08); --hover-strong: rgba(0, 255, 102, 0.18);
+  --topbar-bg: rgba(3, 18, 7, 0.88); --toast-bg: #0a2e12; --dot-border: #031207;
+  --scroll-thumb: rgba(0, 255, 102, 0.35); --bubble-me: #00ff66;
+}
+body[data-theme-id="digital-rain"][data-theme="light"] {
+  --bg: #eef7ee; --panel: rgba(255, 255, 255, 0.86); --panel-2: rgba(232, 246, 234, 0.90);
+  --border: rgba(10, 122, 51, 0.28); --ink: rgba(10, 122, 51, 0.42);
+  --text: #1d2b1f; --muted: #4c6b52; --accent: #0a7a33; --accent-2: #0e9f4a; --accent-3: #0a7a33;
+  --on-accent: #ffffff; --green: #0a7a33; --sidebar-bg: rgba(238, 247, 238, 0.92);
+  --hover: rgba(10, 122, 51, 0.08); --hover-strong: rgba(10, 122, 51, 0.16);
+  --topbar-bg: rgba(238, 247, 238, 0.90); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(10, 122, 51, 0.35); --bubble-me: #0a7a33;
+  --ok-bg: #d7f3df; --ok-text: #14532d; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* 2. Kolam Koi (Koi Pond) */
+body[data-theme-id="koi"][data-theme="dark"] {
+  --bg: #062a2e; --panel: rgba(11, 61, 64, 0.86); --panel-2: rgba(15, 75, 79, 0.88);
+  --border: rgba(45, 212, 191, 0.30); --ink: rgba(45, 212, 191, 0.44);
+  --text: #e6fffa; --muted: #8fd0c6; --accent: #2dd4bf; --accent-2: #fb923c; --accent-3: #fb923c;
+  --on-accent: #062a2e; --green: #2dd4bf; --sidebar-bg: rgba(4, 32, 34, 0.90);
+  --hover: rgba(45, 212, 191, 0.09); --hover-strong: rgba(45, 212, 191, 0.18);
+  --topbar-bg: rgba(4, 32, 34, 0.88); --toast-bg: #0b3d40; --dot-border: #062a2e;
+  --scroll-thumb: rgba(45, 212, 191, 0.38); --bubble-me: #2dd4bf;
+}
+body[data-theme-id="koi"][data-theme="light"] {
+  --bg: #e6f7f5; --panel: rgba(255, 255, 255, 0.86); --panel-2: rgba(224, 245, 242, 0.90);
+  --border: rgba(13, 148, 136, 0.30); --ink: rgba(13, 148, 136, 0.42);
+  --text: #123f3a; --muted: #4a7d76; --accent: #0d9488; --accent-2: #ea580c; --accent-3: #ea580c;
+  --on-accent: #ffffff; --green: #0d9488; --sidebar-bg: rgba(230, 247, 245, 0.92);
+  --hover: rgba(13, 148, 136, 0.08); --hover-strong: rgba(13, 148, 136, 0.16);
+  --topbar-bg: rgba(230, 247, 245, 0.90); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(13, 148, 136, 0.35); --bubble-me: #0d9488;
+  --ok-bg: #d2f4ee; --ok-text: #115e59; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* 3. Aurora */
+body[data-theme-id="aurora"][data-theme="dark"] {
+  --bg: #050816; --panel: rgba(12, 18, 38, 0.86); --panel-2: rgba(19, 27, 56, 0.88);
+  --border: rgba(167, 139, 250, 0.30); --ink: rgba(167, 139, 250, 0.45);
+  --text: #e0e7ff; --muted: #93a4d8; --accent: #34d399; --accent-2: #a78bfa; --accent-3: #a78bfa;
+  --on-accent: #050816; --green: #34d399; --sidebar-bg: rgba(5, 8, 22, 0.90);
+  --hover: rgba(52, 211, 153, 0.08); --hover-strong: rgba(167, 139, 250, 0.18);
+  --topbar-bg: rgba(5, 8, 22, 0.88); --toast-bg: #0c1226; --dot-border: #050816;
+  --scroll-thumb: rgba(167, 139, 250, 0.40); --bubble-me: linear-gradient(135deg, #34d399, #a78bfa);
+}
+body[data-theme-id="aurora"][data-theme="light"] {
+  --bg: #eef2fb; --panel: rgba(255, 255, 255, 0.86); --panel-2: rgba(232, 238, 252, 0.90);
+  --border: rgba(124, 58, 237, 0.28); --ink: rgba(124, 58, 237, 0.42);
+  --text: #1e293b; --muted: #566580; --accent: #059669; --accent-2: #7c3aed; --accent-3: #7c3aed;
+  --on-accent: #ffffff; --green: #059669; --sidebar-bg: rgba(238, 242, 251, 0.92);
+  --hover: rgba(5, 150, 105, 0.08); --hover-strong: rgba(124, 58, 237, 0.14);
+  --topbar-bg: rgba(238, 242, 251, 0.90); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(124, 58, 237, 0.35); --bubble-me: linear-gradient(135deg, #059669, #7c3aed);
+  --ok-bg: #d1fae5; --ok-text: #065f46; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* 4. Sakura */
+body[data-theme-id="sakura"][data-theme="dark"] {
+  --bg: #2b1220; --panel: rgba(61, 26, 44, 0.86); --panel-2: rgba(77, 34, 56, 0.88);
+  --border: rgba(249, 168, 212, 0.30); --ink: rgba(249, 168, 212, 0.45);
+  --text: #fdf2f8; --muted: #d49cb8; --accent: #f9a8d4; --accent-2: #fda4af; --accent-3: #fda4af;
+  --on-accent: #2b1220; --green: #6ee7b7; --sidebar-bg: rgba(43, 18, 32, 0.90);
+  --hover: rgba(249, 168, 212, 0.09); --hover-strong: rgba(249, 168, 212, 0.18);
+  --topbar-bg: rgba(43, 18, 32, 0.88); --toast-bg: #3d1a2c; --dot-border: #2b1220;
+  --scroll-thumb: rgba(249, 168, 212, 0.40); --bubble-me: #f9a8d4;
+}
+body[data-theme-id="sakura"][data-theme="light"] {
+  --bg: #fff5f7; --panel: rgba(255, 255, 255, 0.86); --panel-2: rgba(255, 236, 242, 0.90);
+  --border: rgba(236, 72, 153, 0.30); --ink: rgba(190, 24, 93, 0.40);
+  --text: #4a2436; --muted: #a06b84; --accent: #ec4899; --accent-2: #be185d; --accent-3: #f472b6;
+  --on-accent: #ffffff; --green: #059669; --sidebar-bg: rgba(255, 241, 245, 0.92);
+  --hover: rgba(236, 72, 153, 0.08); --hover-strong: rgba(236, 72, 153, 0.16);
+  --topbar-bg: rgba(255, 241, 245, 0.90); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(236, 72, 153, 0.35); --bubble-me: #ec4899;
+  --ok-bg: #dcf5e8; --ok-text: #166534; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* 5. Gang Neon (Neon Alley) */
+body[data-theme-id="neon-alley"][data-theme="dark"] {
+  --bg: #0b0714; --panel: rgba(23, 16, 42, 0.86); --panel-2: rgba(33, 23, 58, 0.88);
+  --border: rgba(244, 114, 182, 0.32); --ink: rgba(244, 114, 182, 0.48);
+  --text: #f5f3ff; --muted: #a89fd0; --accent: #f472b6; --accent-2: #22d3ee; --accent-3: #22d3ee;
+  --on-accent: #0b0714; --green: #22d3ee; --sidebar-bg: rgba(11, 7, 20, 0.90);
+  --hover: rgba(244, 114, 182, 0.09); --hover-strong: rgba(34, 211, 238, 0.18);
+  --topbar-bg: rgba(11, 7, 20, 0.88); --toast-bg: #17102a; --dot-border: #0b0714;
+  --scroll-thumb: rgba(244, 114, 182, 0.42); --bubble-me: linear-gradient(135deg, #f472b6, #22d3ee);
+}
+body[data-theme-id="neon-alley"][data-theme="light"] {
+  --bg: #f3f0ff; --panel: rgba(255, 255, 255, 0.86); --panel-2: rgba(237, 232, 255, 0.90);
+  --border: rgba(219, 39, 119, 0.28); --ink: rgba(219, 39, 119, 0.42);
+  --text: #2e1065; --muted: #6d5594; --accent: #db2777; --accent-2: #0891b2; --accent-3: #0891b2;
+  --on-accent: #ffffff; --green: #0891b2; --sidebar-bg: rgba(243, 240, 255, 0.92);
+  --hover: rgba(219, 39, 119, 0.08); --hover-strong: rgba(8, 145, 178, 0.16);
+  --topbar-bg: rgba(243, 240, 255, 0.90); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(219, 39, 119, 0.36); --bubble-me: linear-gradient(135deg, #db2777, #0891b2);
+  --ok-bg: #d2f4ee; --ok-text: #115e59; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* ---------- BATCH 2 (8 tema: TikTok @dennnskiee / build-tema-tambahan-2.py) ---------- */
+/* 6. Perapian Ember (Ember Hearth) */
+body[data-theme-id="ember"][data-theme="dark"] {
+  --bg: #120b08; --panel: rgba(36, 19, 11, 0.86); --panel-2: rgba(50, 27, 16, 0.88);
+  --border: rgba(255, 123, 41, 0.30); --ink: rgba(255, 123, 41, 0.45);
+  --text: #fff2e6; --muted: #c7a48e; --accent: #ff7b29; --accent-2: #ffb25e; --accent-3: #ffb25e;
+  --on-accent: #120b08; --green: #4ade80; --sidebar-bg: rgba(18, 11, 8, 0.90);
+  --hover: rgba(255, 123, 41, 0.09); --hover-strong: rgba(255, 123, 41, 0.19);
+  --topbar-bg: rgba(18, 11, 8, 0.88); --toast-bg: #24130b; --dot-border: #120b08;
+  --scroll-thumb: rgba(255, 123, 41, 0.42); --bubble-me: #ff7b29;
+}
+body[data-theme-id="ember"][data-theme="light"] {
+  --bg: #fff3e8; --panel: rgba(255, 255, 255, 0.86); --panel-2: rgba(254, 235, 218, 0.90);
+  --border: rgba(194, 65, 12, 0.28); --ink: rgba(194, 65, 12, 0.42);
+  --text: #3d1e0e; --muted: #87583e; --accent: #c2410c; --accent-2: #ea580c; --accent-3: #ea580c;
+  --on-accent: #ffffff; --green: #15803d; --sidebar-bg: rgba(255, 243, 232, 0.92);
+  --hover: rgba(194, 65, 12, 0.08); --hover-strong: rgba(194, 65, 12, 0.16);
+  --topbar-bg: rgba(255, 243, 232, 0.90); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(194, 65, 12, 0.35); --bubble-me: #c2410c;
+  --ok-bg: #dcf5e8; --ok-text: #166534; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* 7. Nebula Dalam (Deep Nebula) */
+body[data-theme-id="nebula"][data-theme="dark"] {
+  --bg: #060714; --panel: rgba(20, 11, 41, 0.86); --panel-2: rgba(29, 17, 58, 0.88);
+  --border: rgba(123, 77, 255, 0.32); --ink: rgba(167, 139, 250, 0.46);
+  --text: #eef1ff; --muted: #9ea5d1; --accent: #7b4dff; --accent-2: #a78bfa; --accent-3: #c4b5fd;
+  --on-accent: #ffffff; --green: #34d399; --sidebar-bg: rgba(6, 7, 20, 0.90);
+  --hover: rgba(123, 77, 255, 0.10); --hover-strong: rgba(123, 77, 255, 0.22);
+  --topbar-bg: rgba(6, 7, 20, 0.88); --toast-bg: #140b29; --dot-border: #060714;
+  --scroll-thumb: rgba(123, 77, 255, 0.45); --bubble-me: linear-gradient(135deg, #7b4dff, #a78bfa);
+}
+body[data-theme-id="nebula"][data-theme="light"] {
+  --bg: #f1f0ff; --panel: rgba(255, 255, 255, 0.86); --panel-2: rgba(235, 232, 255, 0.90);
+  --border: rgba(109, 40, 217, 0.28); --ink: rgba(109, 40, 217, 0.42);
+  --text: #1e1b3a; --muted: #5d5785; --accent: #6d28d9; --accent-2: #7c3aed; --accent-3: #7c3aed;
+  --on-accent: #ffffff; --green: #059669; --sidebar-bg: rgba(241, 240, 255, 0.92);
+  --hover: rgba(109, 40, 217, 0.08); --hover-strong: rgba(109, 40, 217, 0.16);
+  --topbar-bg: rgba(241, 240, 255, 0.90); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(109, 40, 217, 0.36); --bubble-me: #6d28d9;
+  --ok-bg: #dcf5e8; --ok-text: #166534; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* 8. Kristal Beku (Frozen Crystal) */
+body[data-theme-id="frozen"][data-theme="dark"] {
+  --bg: #0a1a28; --panel: rgba(16, 40, 58, 0.86); --panel-2: rgba(22, 54, 78, 0.88);
+  --border: rgba(123, 192, 235, 0.30); --ink: rgba(191, 227, 247, 0.44);
+  --text: #e8f4fc; --muted: #92bdd6; --accent: #7bc0eb; --accent-2: #bfe3f7; --accent-3: #bfe3f7;
+  --on-accent: #0a1a28; --green: #38bdf8; --sidebar-bg: rgba(10, 26, 40, 0.90);
+  --hover: rgba(123, 192, 235, 0.09); --hover-strong: rgba(123, 192, 235, 0.19);
+  --topbar-bg: rgba(10, 26, 40, 0.88); --toast-bg: #10283a; --dot-border: #0a1a28;
+  --scroll-thumb: rgba(123, 192, 235, 0.40); --bubble-me: #7bc0eb;
+}
+body[data-theme-id="frozen"][data-theme="light"] {
+  --bg: #eef6fc; --panel: rgba(255, 255, 255, 0.86); --panel-2: rgba(227, 240, 250, 0.90);
+  --border: rgba(2, 132, 199, 0.30); --ink: rgba(2, 132, 199, 0.42);
+  --text: #1b354a; --muted: #4e6f87; --accent: #0284c7; --accent-2: #0ea5e9; --accent-3: #38bdf8;
+  --on-accent: #ffffff; --green: #0284c7; --sidebar-bg: rgba(227, 240, 250, 0.92);
+  --hover: rgba(2, 132, 199, 0.08); --hover-strong: rgba(2, 132, 199, 0.16);
+  --topbar-bg: rgba(227, 240, 250, 0.90); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(2, 132, 199, 0.36); --bubble-me: #0284c7;
+  --ok-bg: #d4f1ec; --ok-text: #0f5132; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* 9. Uap Matcha (Matcha Steam) */
+body[data-theme-id="matcha"][data-theme="dark"] {
+  --bg: #141a12; --panel: rgba(30, 42, 28, 0.86); --panel-2: rgba(41, 56, 38, 0.88);
+  --border: rgba(158, 194, 136, 0.30); --ink: rgba(158, 194, 136, 0.44);
+  --text: #eef3e6; --muted: #9cb292; --accent: #9ec288; --accent-2: #c9e0b8; --accent-3: #c9e0b8;
+  --on-accent: #141a12; --green: #9ec288; --sidebar-bg: rgba(20, 26, 18, 0.90);
+  --hover: rgba(158, 194, 136, 0.09); --hover-strong: rgba(158, 194, 136, 0.18);
+  --topbar-bg: rgba(20, 26, 18, 0.88); --toast-bg: #1e2a1c; --dot-border: #141a12;
+  --scroll-thumb: rgba(158, 194, 136, 0.38); --bubble-me: #9ec288;
+}
+body[data-theme-id="matcha"][data-theme="light"] {
+  --bg: #f4f1e6; --panel: rgba(255, 255, 255, 0.86); --panel-2: rgba(236, 232, 218, 0.90);
+  --border: rgba(77, 124, 58, 0.30); --ink: rgba(77, 124, 58, 0.42);
+  --text: #293323; --muted: #5d6b53; --accent: #4d7c3a; --accent-2: #65a30d; --accent-3: #65a30d;
+  --on-accent: #ffffff; --green: #4d7c3a; --sidebar-bg: rgba(236, 232, 218, 0.92);
+  --hover: rgba(77, 124, 58, 0.08); --hover-strong: rgba(77, 124, 58, 0.16);
+  --topbar-bg: rgba(236, 232, 218, 0.90); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(77, 124, 58, 0.35); --bubble-me: #4d7c3a;
+  --ok-bg: #dcefd6; --ok-text: #1f4f1f; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* 10. Pagoda Bulan (Moonlit Pagoda) */
+body[data-theme-id="pagoda"][data-theme="dark"] {
+  --bg: #0e0814; --panel: rgba(31, 16, 33, 0.86); --panel-2: rgba(45, 24, 48, 0.88);
+  --border: rgba(255, 190, 85, 0.30); --ink: rgba(255, 190, 85, 0.45);
+  --text: #fcf2e8; --muted: #bfa1b5; --accent: #ffbe55; --accent-2: #c084fc; --accent-3: #ffbe55;
+  --on-accent: #0e0814; --green: #4ade80; --sidebar-bg: rgba(14, 8, 20, 0.90);
+  --hover: rgba(255, 190, 85, 0.09); --hover-strong: rgba(255, 190, 85, 0.18);
+  --topbar-bg: rgba(14, 8, 20, 0.88); --toast-bg: #1f1021; --dot-border: #0e0814;
+  --scroll-thumb: rgba(255, 190, 85, 0.40); --bubble-me: #ffbe55;
+}
+body[data-theme-id="pagoda"][data-theme="light"] {
+  --bg: #fdf6ec; --panel: rgba(255, 255, 255, 0.86); --panel-2: rgba(249, 238, 222, 0.90);
+  --border: rgba(180, 83, 9, 0.28); --ink: rgba(180, 83, 9, 0.42);
+  --text: #2a1a2e; --muted: #6e5473; --accent: #b45309; --accent-2: #7e22ce; --accent-3: #b45309;
+  --on-accent: #ffffff; --green: #15803d; --sidebar-bg: rgba(253, 246, 236, 0.92);
+  --hover: rgba(180, 83, 9, 0.08); --hover-strong: rgba(126, 34, 206, 0.14);
+  --topbar-bg: rgba(253, 246, 236, 0.90); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(180, 83, 9, 0.35); --bubble-me: #b45309;
+  --ok-bg: #dcf5e8; --ok-text: #166534; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* 11. Ombak Biolum (Biolum Waves) */
+body[data-theme-id="biolum"][data-theme="dark"] {
+  --bg: #040c18; --panel: rgba(8, 36, 56, 0.86); --panel-2: rgba(12, 49, 76, 0.88);
+  --border: rgba(28, 200, 232, 0.30); --ink: rgba(56, 246, 255, 0.44);
+  --text: #e4f8ff; --muted: #8ec0d6; --accent: #1cc8e8; --accent-2: #38f6ff; --accent-3: #38f6ff;
+  --on-accent: #040c18; --green: #2dd4bf; --sidebar-bg: rgba(4, 12, 24, 0.90);
+  --hover: rgba(28, 200, 232, 0.09); --hover-strong: rgba(28, 200, 232, 0.19);
+  --topbar-bg: rgba(4, 12, 24, 0.88); --toast-bg: #082438; --dot-border: #040c18;
+  --scroll-thumb: rgba(28, 200, 232, 0.40); --bubble-me: #1cc8e8;
+}
+body[data-theme-id="biolum"][data-theme="light"] {
+  --bg: #e8f6fb; --panel: rgba(255, 255, 255, 0.86); --panel-2: rgba(222, 243, 250, 0.90);
+  --border: rgba(8, 145, 178, 0.28); --ink: rgba(8, 145, 178, 0.42);
+  --text: #0a2e3d; --muted: #427185; --accent: #0891b2; --accent-2: #06b6d4; --accent-3: #06b6d4;
+  --on-accent: #ffffff; --green: #0d9488; --sidebar-bg: rgba(232, 246, 251, 0.92);
+  --hover: rgba(8, 145, 178, 0.08); --hover-strong: rgba(8, 145, 178, 0.16);
+  --topbar-bg: rgba(232, 246, 251, 0.90); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(8, 145, 178, 0.35); --bubble-me: #0891b2;
+  --ok-bg: #d2f4ee; --ok-text: #115e59; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* 12. Kereta Tengah Malam (Midnight Express) */
+body[data-theme-id="express"][data-theme="dark"] {
+  --bg: #090b1a; --panel: rgba(22, 19, 43, 0.86); --panel-2: rgba(31, 28, 59, 0.88);
+  --border: rgba(255, 200, 87, 0.30); --ink: rgba(255, 200, 87, 0.44);
+  --text: #f7f3eb; --muted: #a4a3c7; --accent: #ffc857; --accent-2: #f59e0b; --accent-3: #ffc857;
+  --on-accent: #090b1a; --green: #4ade80; --sidebar-bg: rgba(9, 11, 26, 0.90);
+  --hover: rgba(255, 200, 87, 0.09); --hover-strong: rgba(255, 200, 87, 0.18);
+  --topbar-bg: rgba(9, 11, 26, 0.88); --toast-bg: #16132b; --dot-border: #090b1a;
+  --scroll-thumb: rgba(255, 200, 87, 0.40); --bubble-me: #ffc857;
+}
+body[data-theme-id="express"][data-theme="light"] {
+  --bg: #f6f3ec; --panel: rgba(255, 255, 255, 0.86); --panel-2: rgba(239, 234, 223, 0.90);
+  --border: rgba(180, 83, 9, 0.28); --ink: rgba(180, 83, 9, 0.42);
+  --text: #1c1a2e; --muted: #64617a; --accent: #b45309; --accent-2: #d97706; --accent-3: #d97706;
+  --on-accent: #ffffff; --green: #15803d; --sidebar-bg: rgba(246, 243, 236, 0.92);
+  --hover: rgba(180, 83, 9, 0.08); --hover-strong: rgba(180, 83, 9, 0.16);
+  --topbar-bg: rgba(246, 243, 236, 0.90); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(180, 83, 9, 0.35); --bubble-me: #b45309;
+  --ok-bg: #dcf5e8; --ok-text: #166534; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* 13. Kertas Washi (Kyoto Washi) */
+body[data-theme-id="washi"][data-theme="dark"] {
+  --bg: #171915; --panel: rgba(32, 36, 31, 0.86); --panel-2: rgba(42, 47, 41, 0.88);
+  --border: rgba(157, 176, 159, 0.28); --ink: rgba(157, 176, 159, 0.42);
+  --text: #f0efe8; --muted: #a0aba1; --accent: #9db09f; --accent-2: #c9d4c5; --accent-3: #c9d4c5;
+  --on-accent: #171915; --green: #9db09f; --sidebar-bg: rgba(23, 25, 21, 0.90);
+  --hover: rgba(157, 176, 159, 0.08); --hover-strong: rgba(157, 176, 159, 0.17);
+  --topbar-bg: rgba(23, 25, 21, 0.88); --toast-bg: #20241f; --dot-border: #171915;
+  --scroll-thumb: rgba(157, 176, 159, 0.35); --bubble-me: #9db09f;
+}
+body[data-theme-id="washi"][data-theme="light"] {
+  --bg: #f5f2eb; --panel: rgba(255, 255, 255, 0.86); --panel-2: rgba(238, 234, 224, 0.90);
+  --border: rgba(77, 92, 72, 0.30); --ink: rgba(77, 92, 72, 0.42);
+  --text: #262924; --muted: #61665d; --accent: #4d5c48; --accent-2: #6b7a66; --accent-3: #6b7a66;
+  --on-accent: #ffffff; --green: #4d5c48; --sidebar-bg: rgba(238, 234, 224, 0.92);
+  --hover: rgba(77, 92, 72, 0.08); --hover-strong: rgba(77, 92, 72, 0.16);
+  --topbar-bg: rgba(238, 234, 224, 0.90); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(77, 92, 72, 0.35); --bubble-me: #4d5c48;
+  --ok-bg: #dce8da; --ok-text: #243b24; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* ---------- BATCH 3 (6 tema: Dikunci Hafiz / build-tema-tambahan-3.py) ---------- */
+/* 14. Mercusuar Badai (Stormy Lighthouse) */
+body[data-theme-id="lighthouse"][data-theme="dark"] {
+  --bg: #070c18; --panel: rgba(13, 22, 41, 0.86); --panel-2: rgba(20, 33, 60, 0.88);
+  --border: rgba(255, 216, 107, 0.30); --ink: rgba(255, 216, 107, 0.44);
+  --text: #f2f6ff; --muted: #94a8c7; --accent: #ffd86b; --accent-2: #4db8ff; --accent-3: #ffd86b;
+  --on-accent: #070c18; --green: #4db8ff; --sidebar-bg: rgba(7, 12, 24, 0.90);
+  --hover: rgba(255, 216, 107, 0.09); --hover-strong: rgba(255, 216, 107, 0.18);
+  --topbar-bg: rgba(7, 12, 24, 0.88); --toast-bg: #0d1629; --dot-border: #070c18;
+  --scroll-thumb: rgba(255, 216, 107, 0.40); --bubble-me: #ffd86b;
+}
+body[data-theme-id="lighthouse"][data-theme="light"] {
+  --bg: #eef3fb; --panel: rgba(255, 255, 255, 0.86); --panel-2: rgba(226, 234, 248, 0.90);
+  --border: rgba(180, 83, 9, 0.28); --ink: rgba(3, 105, 161, 0.42);
+  --text: #0f1e33; --muted: #4e6280; --accent: #b45309; --accent-2: #0369a1; --accent-3: #b45309;
+  --on-accent: #ffffff; --green: #0369a1; --sidebar-bg: rgba(238, 243, 251, 0.92);
+  --hover: rgba(180, 83, 9, 0.08); --hover-strong: rgba(3, 105, 161, 0.14);
+  --topbar-bg: rgba(238, 243, 251, 0.90); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(3, 105, 161, 0.35); --bubble-me: #b45309;
+  --ok-bg: #d4f1ec; --ok-text: #0f5132; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* 15. Paus Abyssal (Abyssal Whale) */
+body[data-theme-id="whale"][data-theme="dark"] {
+  --bg: #040e1c; --panel: rgba(8, 26, 48, 0.86); --panel-2: rgba(12, 38, 68, 0.88);
+  --border: rgba(92, 230, 255, 0.30); --ink: rgba(92, 230, 255, 0.44);
+  --text: #e8f8ff; --muted: #88b6d1; --accent: #5ce6ff; --accent-2: #2f7fb8; --accent-3: #5ce6ff;
+  --on-accent: #040e1c; --green: #5ce6ff; --sidebar-bg: rgba(4, 14, 28, 0.90);
+  --hover: rgba(92, 230, 255, 0.09); --hover-strong: rgba(92, 230, 255, 0.18);
+  --topbar-bg: rgba(4, 14, 28, 0.88); --toast-bg: #081a30; --dot-border: #040e1c;
+  --scroll-thumb: rgba(92, 230, 255, 0.40); --bubble-me: #5ce6ff;
+}
+body[data-theme-id="whale"][data-theme="light"] {
+  --bg: #e8f4fb; --panel: rgba(255, 255, 255, 0.86); --panel-2: rgba(220, 239, 250, 0.90);
+  --border: rgba(2, 132, 199, 0.28); --ink: rgba(3, 105, 161, 0.42);
+  --text: #0a2436; --muted: #496d85; --accent: #0284c7; --accent-2: #0369a1; --accent-3: #0284c7;
+  --on-accent: #ffffff; --green: #0284c7; --sidebar-bg: rgba(232, 244, 251, 0.92);
+  --hover: rgba(2, 132, 199, 0.08); --hover-strong: rgba(2, 132, 199, 0.16);
+  --topbar-bg: rgba(232, 244, 251, 0.90); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(2, 132, 199, 0.36); --bubble-me: #0284c7;
+  --ok-bg: #d4f1ec; --ok-text: #0f5132; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* 16. Pulau Melayang (Floating Islands) */
+body[data-theme-id="islands"][data-theme="dark"] {
+  --bg: #0d2436; --panel: rgba(20, 50, 74, 0.86); --panel-2: rgba(27, 65, 96, 0.88);
+  --border: rgba(124, 199, 232, 0.30); --ink: rgba(168, 230, 163, 0.44);
+  --text: #eaf6ff; --muted: #92bdd6; --accent: #7cc7e8; --accent-2: #a8e6a3; --accent-3: #a8e6a3;
+  --on-accent: #0d2436; --green: #a8e6a3; --sidebar-bg: rgba(13, 36, 54, 0.90);
+  --hover: rgba(124, 199, 232, 0.09); --hover-strong: rgba(168, 230, 163, 0.18);
+  --topbar-bg: rgba(13, 36, 54, 0.88); --toast-bg: #14324a; --dot-border: #0d2436;
+  --scroll-thumb: rgba(124, 199, 232, 0.40); --bubble-me: #7cc7e8;
+}
+body[data-theme-id="islands"][data-theme="light"] {
+  --bg: #d9efff; --panel: rgba(255, 255, 255, 0.86); --panel-2: rgba(217, 239, 255, 0.90);
+  --border: rgba(78, 156, 90, 0.30); --ink: rgba(78, 156, 90, 0.42);
+  --text: #1b3447; --muted: #4d6f87; --accent: #4e9c5a; --accent-2: #0284c7; --accent-3: #4e9c5a;
+  --on-accent: #ffffff; --green: #4e9c5a; --sidebar-bg: rgba(217, 239, 255, 0.92);
+  --hover: rgba(78, 156, 90, 0.09); --hover-strong: rgba(2, 132, 199, 0.16);
+  --topbar-bg: rgba(217, 239, 255, 0.90); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(78, 156, 90, 0.38); --bubble-me: #4e9c5a;
+  --ok-bg: #d8f3dc; --ok-text: #1b4332; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* 17. Kincir Senja (Sunset Windmills) */
+body[data-theme-id="windmill"][data-theme="dark"] {
+  --bg: #1c0f1d; --panel: rgba(38, 20, 38, 0.86); --panel-2: rgba(52, 28, 52, 0.88);
+  --border: rgba(255, 158, 102, 0.30); --ink: rgba(255, 158, 102, 0.44);
+  --text: #fff2ea; --muted: #cca2ad; --accent: #ff9e66; --accent-2: #ffad70; --accent-3: #ffad70;
+  --on-accent: #1c0f1d; --green: #4ade80; --sidebar-bg: rgba(28, 15, 29, 0.90);
+  --hover: rgba(255, 158, 102, 0.09); --hover-strong: rgba(255, 158, 102, 0.19);
+  --topbar-bg: rgba(28, 15, 29, 0.88); --toast-bg: #261426; --dot-border: #1c0f1d;
+  --scroll-thumb: rgba(255, 158, 102, 0.40); --bubble-me: #ff9e66;
+}
+body[data-theme-id="windmill"][data-theme="light"] {
+  --bg: #fdf0e8; --panel: rgba(255, 255, 255, 0.86); --panel-2: rgba(250, 232, 222, 0.90);
+  --border: rgba(194, 65, 12, 0.28); --ink: rgba(194, 65, 12, 0.42);
+  --text: #3a1a24; --muted: #7d515f; --accent: #c2410c; --accent-2: #ea580c; --accent-3: #ea580c;
+  --on-accent: #ffffff; --green: #15803d; --sidebar-bg: rgba(253, 240, 232, 0.92);
+  --hover: rgba(194, 65, 12, 0.08); --hover-strong: rgba(194, 65, 12, 0.16);
+  --topbar-bg: rgba(253, 240, 232, 0.90); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(194, 65, 12, 0.35); --bubble-me: #c2410c;
+  --ok-bg: #dcf5e8; --ok-text: #166534; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* 18. Kabin Salju (Winter Cabin) */
+body[data-theme-id="cabin"][data-theme="dark"] {
+  --bg: #09111f; --panel: rgba(16, 27, 46, 0.86); --panel-2: rgba(24, 39, 64, 0.88);
+  --border: rgba(255, 210, 122, 0.30); --ink: rgba(255, 210, 122, 0.44);
+  --text: #f2f7ff; --muted: #9ab0cf; --accent: #ffd27a; --accent-2: #7fb8e8; --accent-3: #ffd27a;
+  --on-accent: #09111f; --green: #7fb8e8; --sidebar-bg: rgba(9, 17, 31, 0.90);
+  --hover: rgba(255, 210, 122, 0.09); --hover-strong: rgba(255, 210, 122, 0.18);
+  --topbar-bg: rgba(9, 17, 31, 0.88); --toast-bg: #101b2e; --dot-border: #09111f;
+  --scroll-thumb: rgba(255, 210, 122, 0.40); --bubble-me: #ffd27a;
+}
+body[data-theme-id="cabin"][data-theme="light"] {
+  --bg: #eef3f9; --panel: rgba(255, 255, 255, 0.86); --panel-2: rgba(226, 236, 247, 0.90);
+  --border: rgba(180, 83, 9, 0.28); --ink: rgba(3, 105, 161, 0.42);
+  --text: #16283d; --muted: #506a87; --accent: #b45309; --accent-2: #0369a1; --accent-3: #b45309;
+  --on-accent: #ffffff; --green: #0369a1; --sidebar-bg: rgba(238, 243, 249, 0.92);
+  --hover: rgba(180, 83, 9, 0.08); --hover-strong: rgba(3, 105, 161, 0.14);
+  --topbar-bg: rgba(238, 243, 249, 0.90); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(3, 105, 161, 0.35); --bubble-me: #b45309;
+  --ok-bg: #d4f1ec; --ok-text: #0f5132; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* 19. Korona Matahari (Solar Corona) */
+body[data-theme-id="corona"][data-theme="dark"] {
+  --bg: #0a0503; --panel: rgba(20, 10, 6, 0.86); --panel-2: rgba(33, 17, 10, 0.88);
+  --border: rgba(255, 170, 51, 0.30); --ink: rgba(255, 170, 51, 0.46);
+  --text: #fff5e6; --muted: #c7a082; --accent: #ffaa33; --accent-2: #ffb84d; --accent-3: #ffb84d;
+  --on-accent: #0a0503; --green: #4ade80; --sidebar-bg: rgba(10, 5, 3, 0.90);
+  --hover: rgba(255, 170, 51, 0.10); --hover-strong: rgba(255, 170, 51, 0.20);
+  --topbar-bg: rgba(10, 5, 3, 0.88); --toast-bg: #140a06; --dot-border: #0a0503;
+  --scroll-thumb: rgba(255, 170, 51, 0.42); --bubble-me: #ffaa33;
+}
+body[data-theme-id="corona"][data-theme="light"] {
+  --bg: #fff3e6; --panel: rgba(255, 255, 255, 0.86); --panel-2: rgba(253, 235, 214, 0.90);
+  --border: rgba(194, 65, 12, 0.28); --ink: rgba(194, 65, 12, 0.42);
+  --text: #3d1e08; --muted: #855a3c; --accent: #c2410c; --accent-2: #ea580c; --accent-3: #ea580c;
+  --on-accent: #ffffff; --green: #15803d; --sidebar-bg: rgba(255, 243, 230, 0.92);
+  --hover: rgba(194, 65, 12, 0.08); --hover-strong: rgba(194, 65, 12, 0.16);
+  --topbar-bg: rgba(255, 243, 230, 0.90); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(194, 65, 12, 0.35); --bubble-me: #c2410c;
+  --ok-bg: #dcf5e8; --ok-text: #166534; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* ============ Custom Theme Studio: Bubble, Composer & Avatar ============ */
+/* Avatar size & corner radius (berlaku untuk chat avatar, profil, & sidebar tile) */
+body[data-studio-active="true"] .cu-msg.them .avatar,
+body[data-studio-active="true"] .profile-avatar {
+  width: var(--studio-avatar-size, 38px);
+  height: var(--studio-avatar-size, 38px);
+  flex-basis: var(--studio-avatar-size, 38px);
+  border-radius: var(--studio-avatar-radius, 50%);
+}
+body[data-studio-active="true"] .prov-tile {
+  width: var(--studio-avatar-size, 34px);
+  height: var(--studio-avatar-size, 34px);
+  flex-basis: var(--studio-avatar-size, 34px);
+  border-radius: var(--studio-avatar-radius, 10px);
+}
+
+/* Bentuk Bubble Chat */
+body[data-bubble-style="rounded"] .cu-bubble {
+  border-radius: 16px;
+}
+body[data-bubble-style="brutal"] .cu-bubble {
+  border-radius: 8px;
+  border: 2.5px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+body[data-bubble-style="pill"] .cu-bubble {
+  border-radius: 24px;
+  padding: 12px 18px;
+}
+body[data-bubble-style="pill"] .cu-msg.me .cu-bubble {
+  border-bottom-right-radius: 8px;
+}
+body[data-bubble-style="pill"] .cu-msg.them .cu-bubble {
+  border-bottom-left-radius: 8px;
+}
+body[data-bubble-style="glass"] .cu-bubble {
+  border-radius: 18px;
+  backdrop-filter: blur(16px) saturate(1.5);
+  -webkit-backdrop-filter: blur(16px) saturate(1.5);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+body[data-bubble-style="terminal"] .cu-bubble {
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+  border-left: 3px solid var(--accent);
+}
+body[data-bubble-style="outlined"] .cu-bubble {
+  border-radius: 12px;
+  border: 2px solid var(--accent);
+}
+
+/* Frame Composer */
+body[data-composer-style="clean"] .cu-composer textarea {
+  border-radius: 12px;
+  border-width: 1px;
+  box-shadow: none;
+}
+body[data-composer-style="brutal"] .cu-composer textarea {
+  border-radius: 8px;
+  border: 2.5px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+body[data-composer-style="glass"] .cu-composer textarea {
+  border-radius: 18px;
+  backdrop-filter: blur(18px) saturate(1.6);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+body[data-composer-style="neon"] .cu-composer textarea {
+  border-radius: 14px;
+  border: 1.5px solid var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), 0 0 16px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+body[data-composer-style="soft"] .cu-composer textarea {
+  border-radius: 20px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+}
+body[data-composer-style="terminal"] .cu-composer textarea {
+  border-radius: 4px;
+  border-left: 3.5px solid var(--accent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+}
+
+/* ============ Animasi Tepi Chat Bar (64px strip di atas bar) ============ */
+.chat-edge-canvas {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -64px;
+  width: 100%;
+  height: 64px;
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* ============ Logo Provider Beranimasi di Chat Bar ============ */
+/* Logo provider di bar prompt — BESAR & interaktif ala TikTok (v0.4.1):
+   dulu 22px/15px (kecil banget kata Hafiz), sekarang 44px/30px. Bisa
+   diseret horizontal di dalam bar (lihat initLogoDrag di app.js, posisi
+   tersimpan di settings.logoOffset) dan terangkat saat hover/diseret.
+   Animasi pakai keyframes pulse/spin (v0.4.3: keyframes putar-idle &
+   kedip-kode lama dihapus bersama logo geometrisnya). */
+.plogo {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  color: var(--chat-accent, var(--accent));
+  transition: transform 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.plogo:hover {
+  transform: translateY(-4px) scale(1.08);
+  box-shadow: 0 6px 16px color-mix(in srgb, currentColor 35%, transparent);
+}
+.plogo:active,
+.plogo.dragging {
+  cursor: grabbing;
+  transform: translateY(-6px) scale(1.14);
+  box-shadow: 0 10px 22px color-mix(in srgb, currentColor 45%, transparent);
+}
+.plogo svg {
+  width: 30px;
+  height: 30px;
+  display: block;
+}
+.plogo.working {
+  animation: plogoPulse 1s ease-in-out infinite;
+}
+.plogo.spin {
+  animation: plogoSpin 0.6s cubic-bezier(0.22, 1.3, 0.36, 1);
+}
+/* v0.4.3: logo resmi TIDAK diputar idle (memutar logo merek = melanggar
+   pedoman merek) — animasi putar hanya saat ganti model (.spin di atas).
+   Aturan lama per-provider (muse/claude/gpt idle-spin, api code-blink)
+   dihapus bersama logo geometrisnya. */
+@keyframes plogoPulse {
+  0%, 100% { transform: scale(1); filter: drop-shadow(0 0 0 transparent); }
+  50% { transform: scale(1.18); filter: drop-shadow(0 0 9px currentColor); }
+}
+@keyframes plogoSpin {
+  from { transform: rotate(0deg) scale(0.72); }
+  to { transform: rotate(360deg) scale(1); }
+}
+body[data-motion-level="off"] .plogo,
+body[data-motion-level="off"] .plogo svg {
+  animation: none !important;
+}
+/* v0.4.3: logo merek monokrom hitam (GPT/OpenAI, Ollama, Kimi — warna
+   resmi #000000) tidak terlihat di tema gelap, jadi di-render putih.
+   Di tema terang tetap hitam (warna resmi). */
+body[data-theme="dark"] .plogo[data-provider="gpt"] svg,
+body[data-theme="dark"] .plogo[data-provider="ollama"] svg,
+body[data-theme="dark"] .plogo[data-provider="kimi"] svg {
+  fill: #f2f2f2;
+}
+
+/* Strip 8 logo provider resmi di bar prompt (v0.4.3): semua logo tampil,
+   strip bisa digeser horizontal untuk melihat yang tersembunyi. */
+.plogo-strip {
+  display: flex; gap: 6px; align-items: center;
+  overflow-x: auto; scrollbar-width: none;
+  max-width: 240px; padding: 2px;
+  cursor: grab; touch-action: pan-x;
+  flex: 0 1 auto; min-width: 0;
+}
+.plogo-strip::-webkit-scrollbar { display: none; }
+.plogo-strip .plogo {
+  border: none; padding: 0;
+}
+.plogo-strip .plogo:not(.on) { opacity: 0.7; }
+.plogo-strip .plogo.on {
+  outline: 2px solid var(--chat-accent, var(--accent));
+  outline-offset: 1px; opacity: 1;
+}
+
+/* ============ Theme ON/OFF Pill di Sidebar & Pengaturan ============ */
+.theme-power-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: var(--bw) solid var(--ink);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 800;
+  box-shadow: var(--hard-shadow-sm);
+  transition: transform 0.1s ease, background 0.15s ease;
+}
+.theme-power-btn.is-on {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.theme-power-btn.is-off {
+  background: var(--panel-2);
+  color: var(--muted);
+  border-style: dashed;
+}
+.power-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.45;
+  flex: 0 0 7px;
+}
+.theme-power-btn.is-on .power-dot {
+  opacity: 1;
+  box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 28%, transparent);
+}
+.theme-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.theme-picker-head > span:first-child {
+  font-size: 13px;
+  font-weight: var(--font-weight-strong);
+}
+.theme-status-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ink);
+}
+.theme-status-pill.is-on {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+.theme-status-pill.is-off {
+  background: var(--wait-bg);
+  color: var(--wait-text);
+}
+.theme-off-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--wait-bg);
+  color: var(--wait-text);
+  border: var(--bw) solid var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+.theme-off-notice-body {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 200px;
+}
+.theme-off-notice.pulse-hint {
+  animation: bubbleIn 0.28s ease;
+}
+.theme-error-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--fail-bg);
+  color: var(--fail-text);
+  border: var(--bw) solid var(--red);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+.theme-error-banner > span:nth-child(2) { flex: 1; }
+.theme-picker-wrap.is-disabled,
+.studio-box.is-disabled {
+  opacity: 0.48;
+  filter: grayscale(0.45);
+}
+.theme-picker-wrap.is-disabled .theme-card {
+  cursor: not-allowed;
+  transform: none !important;
+}
+.theme-picker-wrap.is-disabled .theme-card:hover .theme-preview {
+  transform: none;
+}
+.theme-power-btn:hover {
+  transform: translateY(-1px);
+}
+.sidebar-theme-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.sidebar-theme-row .btn-settings {
+  flex: 1;
+}
+
+/* ============ Pemilih 25 Tema: Filter + Try/Preview Bar + Mini Canvas ============ */
+.modal-settings-wide {
+  max-width: 680px;
+}
+.theme-try-bar {
+  position: sticky;
+  top: 62px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin: 0 0 12px;
+  border-radius: var(--radius-sm);
+  background: var(--wait-bg);
+  color: var(--wait-text);
+  border: var(--bw) solid var(--ink);
+  box-shadow: var(--hard-shadow-sm);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.theme-try-actions {
+  display: flex;
+  gap: 6px;
+}
+.theme-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.theme-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.theme-tab {
+  padding: 5px 12px;
+  min-height: 24px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 800;
+}
+.theme-tab.on {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--ink);
+}
+.theme-search-input {
+  width: 170px;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1.5px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 12px;
+  outline: none;
+}
+.theme-search-input:focus {
+  border-color: var(--accent);
+}
+.theme-grid {
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 2px 4px 4px 2px;
+}
+.theme-card.trying {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 2px var(--amber), var(--hard-shadow-sm);
+}
+.theme-preview-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
+.theme-preview > .tp-side,
+.theme-preview > .tp-main,
+.theme-preview > .tp-check,
+.theme-preview > .tp-badge {
+  position: relative;
+  z-index: 1;
+}
+.tp-badge {
+  position: absolute;
+  bottom: 5px;
+  left: 6px;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.58);
+  color: #fff;
+}
+.theme-card-foot {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 2px;
+}
+.theme-card-tag {
+  flex: 0 0 auto;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--muted);
+  border: 1px solid rgba(127,127,127,0.35);
+  white-space: nowrap;
+}
+.theme-card-actions {
+  display: flex;
+  gap: 4px;
+}
+.theme-mini-btn {
+  padding: 4px 10px;
+  min-height: 24px;
+  font-size: 10.5px;
+  font-weight: 800;
+  border-radius: 6px;
+  border: 1.5px solid var(--ink);
+  background: var(--panel);
+  color: var(--text);
+}
+.theme-mini-btn.apply {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* ============ Custom Theme Studio & Animasi Panel ============ */
+.studio-box {
+  background: var(--panel-2);
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.studio-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+@media (max-width: 560px) {
+  .studio-grid-2 { grid-template-columns: 1fr; }
+}
+.studio-range-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.studio-range-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+}
+.studio-range-row input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.studio-wp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  border: 1px dashed var(--border);
+}
+.studio-wp-info {
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 0;
+  flex: 1;
+}
+.studio-wp-info strong {
+  color: var(--text);
+  display: block;
+  margin-bottom: 2px;
+}
+.studio-wp-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.studio-inline-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ---- Audit UI v0.4.3 (12 Des 2026): kontras mode terang ----
+   --muted tiap tema terlalu pucat di mode terang (pastel 3.54, sakura 3.29,
+   glass link 3.04 — di bawah WCAG 4.5:1 untuk teks kecil). Selektor ini
+   spesifikasinya setara blok tema tapi diletakkan sesudahnya, jadi menang
+   untuk ke-25 tema sekaligus. color-mix dihitung dari --text/--bg tema
+   aktif: muted campuran 76% (terendah 5.07:1), link 45% (terendah 4.91:1),
+   dihitung di node dari palet theme-logic.js. Mode gelap tidak disentuh
+   (sudah lolos 6.0–7.6:1). */
+body[data-theme-id][data-theme="light"] {
+  --muted: color-mix(in srgb, var(--text) 76%, var(--bg));
+}
+body[data-theme="light"] .link-btn {
+  color: color-mix(in srgb, var(--accent-2) 45%, var(--text));
+}
+
+/* Audit v0.4.3 lanjutan: pill status "Login 2/2" di Dashboard mode terang
+   glass gagal 3.29:1 (teks hijau --green di atas --ok-bg pucat). Campur
+   55% hijau + 45% --text supaya lolos 4.5:1 di semua tema terang tanpa
+   mengubah warna hijau di mode gelap. */
+body[data-theme-id][data-theme="light"] .status-pill,
+body[data-theme-id][data-theme="light"] .auto-hist-st.ok {
+  color: color-mix(in srgb, var(--green) 55%, var(--text));
+}
