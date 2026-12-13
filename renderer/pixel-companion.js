@@ -1,24 +1,32 @@
 'use strict';
 /*
- * HaeMuse — Pixel Companion "Musi" (v0.4.3)
+ * HaeMuse — Pixel Companion (v0.4.4)
  *
- * Karakter pixel kecil yang jalan mondar-mandir di ATAS chat bar
- * (Chat Utama + Akun API), satu sprite per provider/model — seperti
- * companion di Obsidian Prism, tapi 100% ORISINAL: semua sprite digambar
- * dari nol sebagai peta pixel di file ini (SVG rect, bukan aset siapa pun).
+ * Empat hewan pixel TETAP yang selalu ada di ATAS chat bar (Chat Utama
+ * + slot Akun API), apapun akun/model yang dipakai — web maupun API.
+ * Koreksi Hafiz 13 Des 06:03 WIB: companion BUKAN per model ("pakai model
+ * A ada icon A" itu salah tangkap). Yang benar kayak Obsidian Prism:
+ * semua companion dari repo itu langsung ada di chat sebagai bawaan.
  *
- * - 9 sprite: muse, claude, gemini, gpt, api, deepseek, qwen, ollama, kimi.
- *   Sprite pixel critter orisinal (bukan logo) — warnanya ikut warna aksen
- *   resmi provider di theme-logic.js; sprite 'api' dipakai untuk model
- *   tak dikenal. Companion TIDAK kena penggantian logo v0.4.3.
+ * Spesies tetap (quad Prism): clawd, cat, dragon, whale.
+ * (Kepiting mini DIHAPUS 13 Des 07:38 WIB atas perintah Hafiz — masuk
+ * list, diputuskan lagi nanti.)
+ * Data pixel & palet sprite diambil langsung dari Obsidian Prism
+ * (repo RMvdesi/obsidian-prism, GPL-3.0, file dual-mascot-rig.js:
+ * PALETTES, CLAWD_PARTS, CAT_PARTS, DRAGON_PARTS, WHALE_PARTS).
+ * Lihat CREDITS.md.
+ * Palet tiap spesies TETAP (bukan warna provider): clawd #d97757,
+ * cat #947fd6, dragon #d7dfef, whale #4e6fff — jadi sprite TIDAK PERNAH
+ * jadi hitam (bug 13 Des 06:00 WIB: provider GPT/ollama/kimi = #000000).
+ *
  * - Jalan: patroli kiri-kanan (animasi CSS pcPatrol di dock), kaki
  *   melangkah 2 frame (grup .pc-legs-a/.pc-legs-b), sesekali lompat,
- *   sesekali muncul hati pixel di atas kepala.
- * - Ganti provider/model -> sprite ikut ganti (via updateProviderLogo
- *   di app.js, satu-satunya choke point logo provider).
+ *   sesekali muncul hati pixel di atas kepala. Keempat spesies patroli
+ *   dengan fase tersebar (animation-delay negatif) supaya tidak menumpuk.
  * - Status kerja: jalan lebih cepat + langkah lebih rapat + lompat lebih
- *   sering (baca class .working di dock — sudah di-toggle app.js).
- * - Ringan: animasi CSS + 1 interval 160ms untuk 2 dock (tanpa canvas,
+ *   sering (baca class .working di dock — di-toggle app.js untuk SEMUA
+ *   dock di slot yang bekerja).
+ * - Ringan: animasi CSS + 1 interval 160ms untuk semua dock (tanpa canvas,
  *   tanpa requestAnimationFrame). Pause saat window hidden
  *   (visibilitychange -> body.pc-paused) + hormati prefers-reduced-motion
  *   dan motionLevel 'off' (cek tiap tick + aturan CSS).
@@ -28,6 +36,8 @@
  *   vertikal) ke overlay window-level, susun/tumpuk antar companion
  *   (letak pelan di atas teman -> menempel diam), lempar (flick) ->
  *   projectile + gravitasi; tumpukan HANYA roboh kalau kena lemparan.
+ * - Klik/colek TIDAK lagi merobohkan menara (detach hanya saat diangkat);
+ *   pulang tanpa teleport (animation-delay negatif).
  *
  * Modul murni UMD (seperti theme-logic.js): bisa di-require di Node
  * untuk tes logika, dan terekspos sebagai window.HAE_PIXEL_COMPANION
@@ -42,224 +52,214 @@
     root.HAE_PIXEL_COMPANION = exportsObj;
   }
 }(typeof globalThis !== 'undefined' ? globalThis : this, function () {
-  const PROVIDER_IDS = ['muse', 'claude', 'gemini', 'gpt', 'api', 'deepseek', 'qwen', 'ollama', 'kimi'];
-
-  // Warna aksen per provider — sama dengan PROVIDER_LOGOS di theme-logic.js
-  // (fallback lokal supaya modul tetap jalan tanpa theme-logic).
-  // v0.4.3: hex resmi merek (Simple Icons / muse.ai). 'api' tetap ada di
-  // sini karena companion punya sprite sendiri untuk model tak dikenal —
-  // companion TIDAK kena penggantian logo (task terpisah, sprite orisinal).
-  const PROVIDER_COLORS = {
-    muse: '#0082FB', claude: '#D97757', gemini: '#8E75B2', gpt: '#000000',
-    api: '#f59e0b', deepseek: '#5786FE', qwen: '#6950EF', ollama: '#000000', kimi: '#000000',
+  // Spesies TETAP (quad Prism) — selalu ada di chat, tidak terikat
+  // akun/model (koreksi Hafiz 13 Des 06:03 WIB). Palet TETAP per spesies
+  // (warna Prism, BUKAN warna provider) — sprite tidak pernah hitam.
+  const SPECIES = ['clawd', 'cat', 'dragon', 'whale'];
+  const SPECIES_COLORS = {
+    clawd: '#d97757', cat: '#947fd6', dragon: '#d7dfef', whale: '#4e6fff',
   };
-  const PROVIDER_NAMES = {
-    muse: 'Muse', claude: 'Claude', gemini: 'Gemini', gpt: 'GPT',
-    api: 'API Sendiri', deepseek: 'DeepSeek', qwen: 'Qwen', ollama: 'Ollama / Lokal', kimi: 'Kimi',
+  const SPECIES_NAMES = {
+    clawd: 'Clawd', cat: 'Kucing', dragon: 'Naga', whale: 'Paus',
   };
-  // --- Tata-bahasa pixel Prism (diadaptasi dari Obsidian Prism, GPL-3.0) ---
-  // Grid 16x10, PX = 3 (48x30 px di layar), TICK 100ms, tanpa outline,
-  // pupil vertikal 1x2 'o', bayangan gelap 's', pose grounded maxY=9.
-  // Bentuk tiap provider digambar ulang dalam tata-bahasa ini (bukan
-  // salinan piksel Prism): spark, asterisk, bintang 4 sisi, heksagon,
-  // robot { }, gelombang, kotak+inti, wajik, bulan sabit.
-  // '#' = warna provider, 's' = shade (accent digelapkan), 'o' = tinta
-  // pupil (1x2 vertikal, gaya resmi Clawd), '.' = transparan.
-  const INK = '#141413';   // tinta pupil Prism
+  // --- Data pixel & palet maskot Obsidian Prism (RMvdesi/obsidian-prism, GPL-3.0) ---
+  // Sumber: dual-mascot-rig.js (PALETTES, CLAWD_PARTS, CAT_PARTS, DRAGON_PARTS,
+  // WHALE_PARTS).
+  // PX = 3 untuk 4 spesies utama (clawd 16x10 -> 48x30, cat 16x11 -> 48x33,
+  // dragon 18x11 -> 54x33, whale 20x10 -> 60x30). TICK 100ms, tanpa outline
+  // hitam, pupil 1x2 'o', shade 's', detail warna asli Prism (q/U/T/X/H/R).
   const HEART_COLOR = '#ff5c8a';
-
-  function shadeColor(hex) {
-    const m = /^#([0-9a-f]{6})$/i.exec(hex || '');
-    if (!m) return '#7a6a63';
-    const n = parseInt(m[1], 16);
-    const ch = (v) => Math.max(0, Math.min(255, Math.round(v * 0.55)));
-    const r = ch((n >> 16) & 255), g = ch((n >> 8) & 255), b = ch(n & 255);
-    return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
-  }
+  // Peta hati 7x6 — sama dengan SVG hati di index.html (X = isi).
+  const HEART_ROWS = ['.XX.XX.', 'XXXXXXX', 'XXXXXXX', '.XXXXX.', '..XXX..', '...X...'];
 
   const SPRITES = {
-    muse: {
-      body: [
-        '......##........',
-        '.....####.......',
-        '....######......',
-        '...########.....',
-        '..##o####o##....',
-        '..##o####o##....',
-        '...########.....',
-        '....##ss##......',
-      ],
-      legsA: ['...##....##.....', '...##....##.....'],
-      legsB: ['....##..##......', '....##..##......'],
+    clawd: {
+      w: 16, h: 10, px: 3,
+      palette: { '#': '#d97757', s: '#bf684c', o: '#141413' },
+      body: {
+        y0: 0,
+        rows: [
+          '..############..',
+          '..############..',
+          '..############..',
+          '..############..',
+          '..############..',
+          '################',
+          '################',
+          '..############..',
+        ],
+      },
+      eyesOpen: { y0: 2, rows: ['....o......o....', '....o......o....'] },
+      eyesShut: { y0: 3, rows: ['...oo......oo...'] },
+      legsA: { y0: 8, rows: ['...#.s....#.s...', '...#......#.....'] },
+      legsB: { y0: 8, rows: ['...s.#....s.#...', '.....#......#...'] },
     },
-    claude: {
-      body: [
-        '...##....##.....',
-        '...##....##.....',
-        '....######......',
-        '..##########....',
-        '..##o####o##....',
-        '..##o####o##....',
-        '..##########....',
-        '...###ss###.....',
-      ],
-      legsA: ['...##....##.....', '...##....##.....'],
-      legsB: ['....##..##......', '....##..##......'],
+    cat: {
+      w: 16, h: 11, px: 3,
+      palette: { '#': '#947fd6', s: '#735eb5', o: '#141413' },
+      body: {
+        y0: 0,
+        rows: [
+          '..#..........#..',
+          '..##........##..',
+          '..############..',
+          '..############..',
+          '..############..',
+          '..############..',
+          '..############..',
+          '..############..',
+          '..############..',
+        ],
+      },
+      eyesOpen: { y0: 4, rows: ['....o......o....', '....o......o....'] },
+      eyesShut: { y0: 5, rows: ['...oo......oo...'] },
+      legsA: {
+        y0: 4,
+        rows: [
+          '...............s',
+          '...............#',
+          '...............#',
+          '..............##',
+          '................',
+          '...#.s....#.s...',
+          '...#......#.....',
+        ],
+      },
+      legsB: {
+        y0: 4,
+        rows: [
+          '...............#',
+          '...............#',
+          '..............s#',
+          '..............#.',
+          '................',
+          '...s.#....s.#...',
+          '.....#......#...',
+        ],
+      },
     },
-    gemini: {
-      body: [
-        '......##........',
-        '......##........',
-        '.....####.......',
-        '.....####.......',
-        '...########.....',
-        '..##o####o##....',
-        '..##o####o##....',
-        '....###ss##.....',
-      ],
-      legsA: ['...##....##.....', '...##....##.....'],
-      legsB: ['....##..##......', '....##..##......'],
+    dragon: {
+      w: 18, h: 11, px: 3,
+      palette: {
+        '#': '#d7dfef', s: '#95a1c2', o: '#1e1936',
+        q: '#bfbde6', U: '#edf1fc', T: '#a3a5d6', X: '#818ab2',
+      },
+      body: {
+        y0: 0,
+        rows: [
+          '..T............T..',
+          '...XT........TX...',
+          '..############....',
+          'X.############.X..',
+          'Xq############qX..',
+          '.X############X...',
+          '..###UUUUUU###....',
+          '..###qqqqqq###....',
+          '..###UUUUUU###....',
+        ],
+      },
+      eyesOpen: { y0: 4, rows: ['....o......o......', '....o......o......'] },
+      eyesShut: { y0: 5, rows: ['...oo......oo.....'] },
+      legsA: {
+        y0: 5,
+        rows: [
+          '.................T',
+          '................XT',
+          '...............##.',
+          '..............##s.',
+          '...##......ss.....',
+          '...##.............',
+        ],
+      },
+      legsB: {
+        y0: 6,
+        rows: [
+          '.................T',
+          '...............##T',
+          '..............##s.',
+          '...ss......##.....',
+          '...........##.....',
+        ],
+      },
     },
-    gpt: {
-      body: [
-        '....######......',
-        '...########.....',
-        '...########.....',
-        '..##########....',
-        '..##o####o##....',
-        '..##o####o##....',
-        '..##########....',
-        '...###ss###.....',
-      ],
-      legsA: ['...##....##.....', '...##....##.....'],
-      legsB: ['....##..##......', '....##..##......'],
-    },
-    api: {
-      body: [
-        '......##........',
-        '......##........',
-        '....######......',
-        '...########.....',
-        '...##oooo##.....',
-        '...##oooo##.....',
-        '...########.....',
-        '....##ss##......',
-      ],
-      legsA: ['...##....##.....', '...##....##.....'],
-      legsB: ['....##..##......', '....##..##......'],
-    },
-    deepseek: {
-      body: [
-        '..##......##....',
-        '..###....###....',
-        '..##########....',
-        '.############...',
-        '..##o####o##....',
-        '..##o####o##....',
-        '..##########....',
-        '...###ss###.....',
-      ],
-      legsA: ['...##....##.....', '...##....##.....'],
-      legsB: ['....##..##......', '....##..##......'],
-    },
-    qwen: {
-      body: [
-        '....######......',
-        '...########.....',
-        '...########.....',
-        '...########.....',
-        '...##o##o##.....',
-        '...##o##o##.....',
-        '...####s###.....',
-        '....######......',
-      ],
-      legsA: ['...##....##.....', '...##....##.....'],
-      legsB: ['....##..##......', '....##..##......'],
-    },
-    ollama: {
-      body: [
-        '..##......##....',
-        '..###....###....',
-        '....######......',
-        '....######......',
-        '...########.....',
-        '...##o##o##.....',
-        '...########.....',
-        '....##ss##......',
-      ],
-      legsA: ['...##....##.....', '...##....##.....'],
-      legsB: ['....##..##......', '....##..##......'],
-    },
-    kimi: {
-      body: [
-        '......######....',
-        '.....########...',
-        '....#########...',
-        '....#######.....',
-        '....##o###o#....',
-        '....##o###o#....',
-        '....#########...',
-        '.....###ss##....',
-      ],
-      legsA: ['...##....##.....', '...##....##.....'],
-      legsB: ['....##..##......', '....##..##......'],
-    },
-    // Kepiting mini (gaya mini-crab Prism): 12x6, PX=3. Bukan provider —
-    // teman kecil yang bisa dilempar ke tumpukan (mini_crabs).
-    crab: {
-      body: [
-        '.##......##.',
-        '.###....###.',
-        '..########..',
-        '..#oo##oo#..',
-        '..########..',
-      ],
-      legsA: ['...#..#..#..'],
-      legsB: ['....#..#..#.'],
+    whale: {
+      w: 20, h: 10, px: 3,
+      palette: { '#': '#4e6fff', s: '#3450cf', o: '#141413', U: '#e5f0ff', T: '#a8cbff' },
+      body: {
+        y0: 1,
+        rows: [
+          '...##########.......',
+          '..############......',
+          '..############......',
+          '..############......',
+          '..############......',
+          '..##UUUUUUUU##......',
+          '..#UUUUUUUUUU#......',
+          '...#UUUUUUUU#.......',
+          '....TTTTTTTT........',
+        ],
+      },
+      eyesOpen: { y0: 3, rows: ['....o......o........', '....o......o........'] },
+      eyesShut: { y0: 4, rows: ['...oo......oo.......'] },
+      legsA: {
+        y0: 0,
+        rows: [
+          '...............#..#.',
+          '...............####.',
+          '...............###..',
+          '..............###...',
+          '.............###....',
+          'ss...........##s....',
+          '.s..................',
+        ],
+      },
+      legsB: {
+        y0: 2,
+        rows: [
+          '................#..#',
+          '...............####.',
+          '...............###..',
+          '..............###...',
+          '.s...........##s....',
+          'ss..................',
+        ],
+      },
     },
   };
-  const CRAB_COLOR = '#d97757'; // oranye clawd Prism (atribusi di notes)
-  const CRAB_ID = 'crab';
-
-  function providerColor(id) {
-    if (id === CRAB_ID) return CRAB_COLOR;
-    const tl = (typeof globalThis !== 'undefined' && globalThis.HAE_THEME_LOGIC) || null;
-    if (tl && tl.PROVIDER_LOGOS && tl.PROVIDER_LOGOS[id]) return tl.PROVIDER_LOGOS[id].color;
-    return PROVIDER_COLORS[id] || PROVIDER_COLORS.muse;
+  // Warna sprite = palet TETAP spesies (bukan warna provider — itu yang
+  // bikin GPT/ollama/kimi jadi hitam #000000 di v0.4.3).
+  function speciesColor(id) {
+    return SPECIES_COLORS[id] || SPECIES_COLORS.clawd;
   }
 
-  function pixelColor(ch, accent, shut) {
-    if (ch === '#') return accent;
-    if (ch === 's') return shadeColor(accent);
-    if (ch === 'o') return shut ? shadeColor(accent) : INK;
-    return null;
-  }
-
-  function rowsToRects(rows, y0, accent, shut) {
+  function layerToRects(layer, palette) {
+    if (!layer || !layer.rows) return '';
+    const y0 = layer.y0 || 0;
     let out = '';
-    for (let y = 0; y < rows.length; y++) {
-      const row = rows[y];
+    for (let y = 0; y < layer.rows.length; y++) {
+      const row = layer.rows[y];
       for (let x = 0; x < row.length; x++) {
-        const fill = pixelColor(row[x], accent, shut);
+        const fill = palette[row[x]];
         if (fill) out += `<rect x="${x}" y="${y0 + y}" width="1" height="1" fill="${fill}"/>`;
       }
     }
     return out;
   }
 
-  // Sprite W x H (badan + kaki), PX=3 -> companion 48x30, crab 36x18.
-  // opts.shut: mata tertutup (doze/grumpy — pupil jadi shade).
-  function buildSpriteSVG(providerId, opts) {
-    const id = SPRITES[providerId] ? providerId : 'muse';
+  // Sprite Prism W x H pada skala sp.px (3 untuk 4 spesies utama).
+  // Urutan layer mengikuti buildClipLayers Prism: ekor/kaki di belakang badan, mata di atas.
+  // opts.shut: mata tertutup gaya Prism (eyes.shut) saat doze.
+  function buildSpriteSVG(speciesId, opts) {
+    const id = SPRITES[speciesId] ? speciesId : 'clawd';
     const sp = SPRITES[id];
-    const accent = providerColor(id);
     const shut = !!(opts && opts.shut);
-    const W = sp.body[0].length;
-    const H = sp.body.length + sp.legsA.length;
-    return `<svg class="pc-svg" viewBox="0 0 ${W} ${H}" width="${W * 3}" height="${H * 3}" shape-rendering="crispEdges" aria-hidden="true">`
-      + rowsToRects(sp.body, 0, accent, shut)
-      + `<g class="pc-legs-a">${rowsToRects(sp.legsA, sp.body.length, accent, shut)}</g>`
-      + `<g class="pc-legs-b">${rowsToRects(sp.legsB, sp.body.length, accent, shut)}</g>`
+    const px = sp.px || 3;
+    const eyes = shut ? sp.eyesShut : sp.eyesOpen;
+    return `<svg class="pc-svg" viewBox="0 0 ${sp.w} ${sp.h}" width="${sp.w * px}" height="${sp.h * px}" shape-rendering="crispEdges" aria-hidden="true">`
+      + `<g class="pc-legs-a">${layerToRects(sp.legsA, sp.palette)}</g>`
+      + `<g class="pc-legs-b">${layerToRects(sp.legsB, sp.palette)}</g>`
+      + layerToRects(sp.body, sp.palette)
+      + layerToRects(eyes, sp.palette)
       + `</svg>`;
   }
 
@@ -273,39 +273,12 @@
     return out + '</svg>';
   }
 
-  // Deteksi provider — delegasi ke theme-logic kalau ada (satu sumber
-  // kebenaran dengan logo bar), fallback regex lokal kalau tidak.
-  function detectProvider(accountOrModel) {
-    const tl = (typeof globalThis !== 'undefined' && globalThis.HAE_THEME_LOGIC) || null;
-    if (tl && typeof tl.detectProviderLogo === 'function') {
-      try {
-        const logo = tl.detectProviderLogo(accountOrModel);
-        if (logo && PROVIDER_IDS.includes(logo.id)) return logo.id;
-      } catch (_) { /* jatuh ke fallback */ }
-    }
-    if (!accountOrModel) return 'muse';
-    if (typeof accountOrModel === 'string') {
-      const m = accountOrModel.toLowerCase();
-      if (/claude|opus|sonnet|haiku|anthropic/.test(m)) return 'claude';
-      if (/gemini|palm|google/.test(m)) return 'gemini';
-      if (/gpt|o1|o3|o4|openai|chatgpt/.test(m)) return 'gpt';
-      if (/deepseek/.test(m)) return 'deepseek';
-      if (/qwen|tongyi/.test(m)) return 'qwen';
-      if (/ollama|llama|mistral/.test(m)) return 'ollama';
-      if (/kimi|moonshot/.test(m)) return 'kimi';
-      if (/muse/.test(m)) return 'muse';
-      return 'api';
-    }
-    if (accountOrModel.kind === 'web') {
-      if (accountOrModel.provider === 'claude') return 'claude';
-      if (accountOrModel.provider === 'gemini') return 'gemini';
-      return 'muse';
-    }
-    return detectProvider(accountOrModel.model || accountOrModel.baseUrl || '');
-  }
-
-  const SLOT_DOCKS = { cu: 'cu-pixel-companion', api: 'api-pixel-companion' };
-  const ALL_DOCKS = ['cu-pixel-companion', 'api-pixel-companion', 'cu-mini-crab'];
+  // Quad tetap per slot: 4 spesies di Chat Utama + 4 di slot API.
+  const SLOT_DOCK_IDS = {
+    cu: ['cu-pc-clawd', 'cu-pc-cat', 'cu-pc-dragon', 'cu-pc-whale'],
+    api: ['api-pc-clawd', 'api-pc-cat', 'api-pc-dragon', 'api-pc-whale'],
+  };
+  const ALL_DOCKS = [...SLOT_DOCK_IDS.cu, ...SLOT_DOCK_IDS.api];
   const TICK_MS = 100; // Prism TICK=100ms (denyut animasi diskret)
   const DOZE_TICK_MS = 400; // Prism DOZE_TICK=400ms (saat tidur/doze)
   const DOZE_AFTER_MS = 25000; // diam 25 dtk -> doze (mata tertutup, "Zzz")
@@ -343,15 +316,10 @@
   const THROW_MAX = 2400;    // px/s — batas kecepatan lempar
   const RESTITUTION = 0.45;  // pantulan dinding/lantai (cepat reda biar cepat pulang)
 
+  // Semua dock yang ADA di DOM (bukan daftar ID hardcode).
   function docks() {
     if (typeof document === 'undefined') return [];
-    return ALL_DOCKS
-      .map((id) => document.getElementById(id))
-      .filter(Boolean);
-  }
-
-  function isMini(dock) {
-    return !!dock && dock.dataset.kind === 'mini';
+    return Array.from(document.querySelectorAll('.pixel-companion-dock'));
   }
 
   function dockEl(dockOrId) {
@@ -375,23 +343,20 @@
     return !!dock && !dock.classList.contains('hidden');
   }
 
-  function setProvider(dockOrId, providerId) {
+  // Render ulang sprite dock dari dataset.species-nya (palet tetap).
+  function renderSpecies(dockOrId) {
     const dock = dockEl(dockOrId);
-    if (!dock || isMini(dock) || !PROVIDER_IDS.includes(providerId)) return false;
+    if (!dock) return false;
+    const id = SPRITES[dock.dataset.species] ? dock.dataset.species : 'clawd';
+    dock.dataset.species = id;
     const sprite = dock.querySelector('.pixel-sprite');
-    // Sudah provider ini DAN svg sudah ter-render -> tidak perlu apa-apa.
-    if (dock.dataset.provider === providerId && sprite && sprite.querySelector('svg')) return true;
-    dock.dataset.provider = providerId;
-    if (sprite) sprite.innerHTML = buildSpriteSVG(providerId, { shut: dock.classList.contains('dozing') });
-    const name = PROVIDER_NAMES[providerId] || providerId;
+    if (sprite) sprite.innerHTML = buildSpriteSVG(id, { shut: dock.classList.contains('dozing') });
+    const name = SPECIES_NAMES[id] || id;
     dock.title = `${name} — pixel companion HaeMuse (toggle di Pengaturan)`;
     return true;
   }
-
-  function setProviderForSlot(slotKey, providerId) {
-    const dockId = SLOT_DOCKS[slotKey];
-    if (!dockId) return false;
-    return setProvider(dockId, providerId);
+  function docksForSlot(slotKey) {
+    return (SLOT_DOCK_IDS[slotKey] || []).map((id) => dockEl(id)).filter(Boolean);
   }
 
   function setEnabled(on) {
@@ -453,15 +418,6 @@
       const id = dock.id;
       const st = _state.perDock[id] || (_state.perDock[id] = { jumpIn: _rand(40, 90), heartIn: _rand(120, 220), lastActive: Date.now() });
       const working = dock.classList.contains('working');
-      if (isMini(dock)) {
-        // Kepiting mini: tidak doze — sesekali dash cepat (gaya Prism).
-        if (working || _state.tickCount % 2 === 0) dock.classList.toggle('step-b');
-        if (Math.random() < 0.015 && !dock.classList.contains('dashing')) {
-          dock.classList.add('dashing');
-          setTimeout(() => dock.classList.remove('dashing'), 1200);
-        }
-        return;
-      }
       // Doze ala Prism: diam >25 dtk (tidak bekerja) -> mata tertutup, "Zzz".
       if (working) {
         st.lastActive = Date.now();
@@ -483,8 +439,8 @@
   }
 
   /* ---------- Bond & Codex (diadaptasi dari Prism mascot-bond-core) ----------
-     18 interaksi, XP, cooldown, level 1-5 (0/30/90/200/360 XP) — sama
-     seperti Prism, tapi per provider HaeMuse (9) bukan per spesies.
+     17 interaksi, XP, cooldown, level 1-5 (0/30/90/200/360 XP) — sama
+     seperti Prism, tapi per SPESIES (4) bukan per provider.
      Simpan lokal: localStorage 'haemuse:companion-bond-v1' (tanpa ubah
      main.js/settings, mengikuti pola Prism). Event 'hae:companion-bond'
      untuk UI Codex di Pengaturan. */
@@ -514,7 +470,6 @@
     { id: 'task_complete', cat: 'ecosystem', xp: 8, cdMs: 15000 },
     { id: 'files_changed', cat: 'ecosystem', xp: 5, cdMs: 12000 },
     { id: 'drag_social', cat: 'ecosystem', xp: 6, cdMs: 15000 },
-    { id: 'mini_crabs', cat: 'ecosystem', xp: 10, cdMs: 30000 },
   ];
   const CODEX_BY_ID = Object.fromEntries(CODEX_CATALOG.map((e) => [e.id, e]));
   const CODEX_META = {
@@ -535,13 +490,12 @@
     task_complete: { name: 'Tugas selesai', hint: 'Agent selesai bekerja' },
     files_changed: { name: 'File berubah', hint: 'Kirim pesan dengan file terlampir' },
     drag_social: { name: 'Seret-seretan', hint: 'Seret companion / tabrakan' },
-    mini_crabs: { name: 'Kepiting mini', hint: 'Main dengan kepiting mini' },
   };
   const _bondLast = new Map();
   let _bondTimer = null;
   function emptyBond() {
     const pets = {};
-    for (const id of PROVIDER_IDS) pets[id] = { xp: 0 };
+    for (const id of SPECIES) pets[id] = { xp: 0 };
     return { v: 1, pets, codex: {} };
   }
   function loadBond() {
@@ -552,15 +506,19 @@
       if (!raw) return base;
       const parsed = JSON.parse(raw);
       if (!parsed || parsed.v !== 1) return base;
-      for (const id of PROVIDER_IDS) {
-        const xp = Number(parsed.pets && parsed.pets[id] && parsed.pets[id].xp);
+      // Migrasi sekali jalan (v0.4.4): Bond lama per provider dipetakan
+      // ke spesies (claude->clawd, gemini->cat, gpt->dragon, deepseek->whale).
+      const LEGACY_MAP = { clawd: 'claude', cat: 'gemini', dragon: 'gpt', whale: 'deepseek' };
+      for (const id of SPECIES) {
+        let xp = Number(parsed.pets && parsed.pets[id] && parsed.pets[id].xp);
+        if (!Number.isFinite(xp) || xp <= 0) xp = Number(parsed.pets && parsed.pets[LEGACY_MAP[id]] && parsed.pets[LEGACY_MAP[id]].xp);
         if (Number.isFinite(xp) && xp > 0) base.pets[id].xp = Math.floor(xp);
       }
       if (parsed.codex && typeof parsed.codex === 'object') {
         for (const [id, rec] of Object.entries(parsed.codex)) {
           if (!CODEX_BY_ID[id] || !rec) continue;
           const n = Number(rec.n);
-          if (Number.isFinite(n) && n > 0) base.codex[id] = { n: Math.floor(n), p: Array.isArray(rec.p) ? rec.p.filter((p) => PROVIDER_IDS.includes(p)) : [] };
+          if (Number.isFinite(n) && n > 0) base.codex[id] = { n: Math.floor(n), p: Array.isArray(rec.p) ? rec.p.filter((p) => SPECIES.includes(p)) : [] };
         }
       }
     } catch (_) {}
@@ -586,24 +544,20 @@
   }
   function getBondSnapshot() {
     const pets = {}, codex = {};
-    for (const id of PROVIDER_IDS) pets[id] = { xp: _bond.pets[id].xp, ...resolveBondLevel(_bond.pets[id].xp) };
+    for (const id of SPECIES) pets[id] = { xp: _bond.pets[id].xp, ...resolveBondLevel(_bond.pets[id].xp) };
     for (const e of CODEX_CATALOG) {
       const rec = _bond.codex[e.id];
       if (rec) codex[e.id] = { n: rec.n, p: rec.p.slice() };
     }
     return { v: 1, pets, codex };
   }
-  function dockByProvider(id) {
-    return docks().find((d) => !isMini(d) && d.dataset.provider === id) || null;
+  function dockBySpecies(id) {
+    return docks().find((d) => d.dataset.species === id) || null;
   }
-  // Provider pemilik interaksi: mini-crab ikut provider bar Chat Utama.
-  function providerOf(dock) {
-    if (!dock) return 'muse';
-    if (isMini(dock)) {
-      const cu = dockEl('cu-pixel-companion');
-      return (cu && cu.dataset.provider) || 'muse';
-    }
-    return dock.dataset.provider || 'muse';
+  // Spesies pemilik interaksi.
+  function speciesOf(dock) {
+    if (!dock) return 'clawd';
+    return (dock.dataset.species && SPECIES.includes(dock.dataset.species)) ? dock.dataset.species : 'clawd';
   }
   function flashBubble(dock, text, ms) {
     const bubble = dock && dock.querySelector('.pixel-bubble');
@@ -612,35 +566,50 @@
     bubble.textContent = text;
     setTimeout(() => { if (bubble.textContent === text) bubble.textContent = prev; }, ms || 1200);
   }
-  function record(entryId, providerId, nowMs) {
+  // Beri XP ke SATU spesies untuk satu entri codex (cooldown per spesies).
+  function grantXp(entryId, speciesId, nowMs) {
     const item = CODEX_BY_ID[entryId];
-    const fail = { ok: false, entryId, xpGained: 0, discoveredNew: false, leveledUp: 0 };
-    if (!item || item.soon || !PROVIDER_IDS.includes(providerId)) return fail;
+    const fail = { ok: false, entryId, xpGained: 0, leveledUp: 0 };
+    if (!item || item.soon || !SPECIES.includes(speciesId)) return fail;
     const tNow = (nowMs !== undefined && Number.isFinite(Number(nowMs))) ? Number(nowMs) : Date.now();
-    const rec = _bond.codex[entryId] || (_bond.codex[entryId] = { n: 0, p: [] });
-    const wasDiscovered = rec.n > 0;
-    rec.n += 1;
-    const firstForProvider = !rec.p.includes(providerId);
-    if (firstForProvider) rec.p.push(providerId);
-    const pet = _bond.pets[providerId];
+    const pet = _bond.pets[speciesId];
     const prevLv = resolveBondLevel(pet.xp).lv;
     let xpGained = 0;
-    const cdKey = `${entryId}:${providerId}`;
+    const cdKey = `${entryId}:${speciesId}`;
     const lastAt = _bondLast.get(cdKey);
-    if (firstForProvider || lastAt === undefined || tNow - lastAt >= item.cdMs) {
+    if (lastAt === undefined || tNow - lastAt >= item.cdMs) {
       pet.xp += item.xp;
       xpGained = item.xp;
       _bondLast.set(cdKey, tNow);
     }
     const lv = resolveBondLevel(pet.xp).lv;
-    const res = { ok: true, entryId, providerId, xpGained, discoveredNew: !wasDiscovered || firstForProvider, leveledUp: lv > prevLv ? lv : 0, xp: pet.xp, lv };
+    return { ok: true, entryId, speciesId, xpGained, leveledUp: lv > prevLv ? lv : 0, xp: pet.xp, lv };
+  }
+  // Catat satu entri codex SEKALI (n naik 1x) untuk daftar spesies —
+  // dipakai recordForSlot supaya 4 spesies di satu slot tidak bikin n naik 4x.
+  function noteCodexEntry(entryId, speciesList) {
+    const item = CODEX_BY_ID[entryId];
+    if (!item || item.soon) return null;
+    const rec = _bond.codex[entryId] || (_bond.codex[entryId] = { n: 0, p: [] });
+    const wasDiscovered = rec.n > 0;
+    rec.n += 1;
+    let firstForAny = false;
+    for (const s of speciesList) {
+      if (!rec.p.includes(s)) { rec.p.push(s); firstForAny = true; }
+    }
     scheduleBondSave();
-    if (res.discoveredNew || xpGained > 0 || res.leveledUp) {
+    return { discoveredNew: !wasDiscovered || firstForAny, rec };
+  }
+  function record(entryId, speciesId, nowMs) {
+    const g = grantXp(entryId, speciesId, nowMs);
+    if (!g.ok) return { ok: false, entryId, xpGained: 0, discoveredNew: false, leveledUp: 0 };
+    const noted = noteCodexEntry(entryId, [speciesId]);
+    const res = { ...g, providerId: speciesId, discoveredNew: noted ? noted.discoveredNew : false };
+    if (res.discoveredNew || g.xpGained > 0 || res.leveledUp) {
       if (res.leveledUp) {
-        const dock = dockByProvider(providerId);
+        const dock = dockBySpecies(speciesId);
         if (dock) {
-          flashBubble(dock, `Level ${lv}!`, 2000);
-          // Selebrasi level-up ala Prism celebrateDone: lompat + hati.
+          flashBubble(dock, `Level ${res.lv}!`, 2000);
           jump(dock);
           showHeart(dock);
         }
@@ -653,31 +622,61 @@
     }
     return res;
   }
+  // Event slot (ketik/kirim/selesai) dicatat untuk KEEMPAT spesies di slot
+  // itu — mereka semua ada di chat, jadi semua ikut dapat XP; tapi n
+  // entri codex naik 1x saja (bukan 4x).
   function recordForSlot(slotKey, entryId) {
-    const dock = dockEl(SLOT_DOCKS[slotKey]);
-    if (!dock) return { ok: false, entryId, xpGained: 0, discoveredNew: false, leveledUp: 0 };
-    return record(entryId, dock.dataset.provider || 'muse');
+    // Spesies dari dock slot (DOM kalau ada, kalau tidak dari id dock
+    // 'cu-pc-<spesies>' / 'api-pc-<spesies>').
+    const speciesList = (SLOT_DOCK_IDS[slotKey] || []).map((id) => {
+      const d = dockEl(id);
+      return d ? speciesOf(d) : id.replace(/^[a-z]+-pc-/, '');
+    }).filter((sp) => SPECIES.includes(sp));
+    if (!speciesList.length) return { ok: false, entryId, xpGained: 0, discoveredNew: false, leveledUp: 0 };
+    const tNow = Date.now();
+    const grants = speciesList.map((sp) => grantXp(entryId, sp, tNow));
+    if (!grants.some((g) => g.ok)) return { ok: false, entryId, xpGained: 0, discoveredNew: false, leveledUp: 0 };
+    const noted = noteCodexEntry(entryId, speciesList);
+    const xpGained = grants.length ? grants[0].xpGained : 0;
+    const leveledUp = Math.max(0, ...grants.map((g) => g.leveledUp || 0));
+    const lv = Math.max(0, ...grants.map((g) => g.lv || 0));
+    const res = { ok: true, entryId, speciesId: speciesList[0], providerId: speciesList[0],
+      xpGained, discoveredNew: noted ? noted.discoveredNew : false, leveledUp, xp: grants[0].xp || 0, lv };
+    if (res.discoveredNew || xpGained > 0 || leveledUp) {
+      if (leveledUp) {
+        for (const g of grants) {
+          if (!g.leveledUp) continue;
+          const dock = dockBySpecies(g.speciesId);
+          if (dock) { flashBubble(dock, `Level ${g.lv}!`, 2000); jump(dock); showHeart(dock); }
+        }
+      }
+      try {
+        if (typeof window !== 'undefined' && window.dispatchEvent && typeof CustomEvent === 'function') {
+          window.dispatchEvent(new CustomEvent('hae:companion-bond', { detail: { ...res, snapshot: getBondSnapshot() } }));
+        }
+      } catch (_) {}
+    }
+    return res;
   }
   const _workingPrev = {};
   function noteWorking(slotKey, isWorking) {
     const prev = !!_workingPrev[slotKey];
     _workingPrev[slotKey] = !!isWorking;
-    const dock = dockEl(SLOT_DOCKS[slotKey]);
-    if (!dock) return;
-    if (isWorking) pokeActivity(dock);
+    const ds = docksForSlot(slotKey);
+    if (!ds.length) return;
+    if (isWorking) ds.forEach((dock) => pokeActivity(dock));
     if (prev && !isWorking) recordForSlot(slotKey, 'task_complete');
   }
 
   /* ---------- Doze / poke / pet (gaya Prism) ---------- */
   function setDoze(dock, on) {
-    if (isMini(dock)) return;
     const was = dock.classList.contains('dozing');
     if (on === was) return;
     dock.classList.toggle('dozing', on);
     const sprite = dock.querySelector('.pixel-sprite');
-    if (sprite) sprite.innerHTML = buildSpriteSVG(dock.dataset.provider || 'muse', { shut: on });
+    if (sprite) sprite.innerHTML = buildSpriteSVG(dock.dataset.species || 'clawd', { shut: on });
     const bubble = dock.querySelector('.pixel-bubble');
-    if (bubble) bubble.textContent = on ? 'Zzz' : (dock.classList.contains('working') ? 'lagi bekerja…' : (dock.id === 'api-pixel-companion' ? 'siap bantu!' : 'siap!'));
+    if (bubble) bubble.textContent = on ? 'Zzz' : (dock.classList.contains('working') ? 'lagi bekerja…' : (dock.id.startsWith('api-') ? 'siap bantu!' : 'siap!'));
   }
   function pokeActivity(dock) {
     const st = _state.perDock[dock.id] || (_state.perDock[dock.id] = {});
@@ -686,12 +685,12 @@
   }
   function doPoke(dock) {
     jump(dock);
-    record(isMini(dock) ? 'mini_crabs' : 'poke', providerOf(dock));
+    record('poke', speciesOf(dock));
     flashBubble(dock, '!', 900);
   }
   function doPet(dock) {
     showHeart(dock);
-    record(isMini(dock) ? 'mini_crabs' : 'pet', providerOf(dock));
+    record('pet', speciesOf(dock));
     flashBubble(dock, 'hehe~', 1200);
   }
   // Kasih makan (diadopsi dari Prism dual-mascot-rig feedActor: klik kanan
@@ -700,7 +699,7 @@
     pokeActivity(dock);
     showHeart(dock);
     jump(dock);
-    record(item === 'coffee' ? 'feed_coffee' : 'feed_donut', providerOf(dock));
+    record(item === 'coffee' ? 'feed_coffee' : 'feed_donut', speciesOf(dock));
     flashBubble(dock, item === 'coffee' ? 'slurp~' : 'nyam!', 1200);
   }
   function handleClick(dock) {
@@ -754,6 +753,29 @@
     dock.classList.add('stacked');
   }
 
+  // Pasang semua listener + state awal untuk SATU dock (dipakai init()
+  // untuk semua dock statis di index.html).
+  function wireDock(dock) {
+    if (!dock || dock._pcWired) return;
+    dock._pcWired = true;
+    if (!dock._pcHome) dock._pcHome = { parent: dock.parentNode, next: dock.nextSibling };
+    renderSpecies(dock);
+    _state.perDock[dock.id] = { jumpIn: _rand(40, 90), heartIn: _rand(120, 220), lastActive: Date.now() };
+    // Balik arah sprite tiap ujung patroli (animasi alternate).
+    dock.addEventListener('animationiteration', () => _flipFacing(dock));
+    // Drag + angkat + tumpuk + lempar.
+    dock.addEventListener('pointerdown', onPointerDown);
+    // Klik kanan = kasih donat (diadopsi dari Prism feedActor).
+    dock.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      doFeed(dock, 'donut');
+    });
+    // Tatapan (ripple_gaze): arahkan kursor ke companion.
+    dock.addEventListener('pointerenter', () => {
+      record('ripple_gaze', speciesOf(dock));
+    });
+  }
+
   function liftToOverlay(dock) {
     const pg = playground();
     if (!pg) return;
@@ -800,11 +822,14 @@
     detachFromColumn(dock);
     const wasDozing = dock.classList.contains('dozing');
     dock.classList.remove('free', 'held', 'stacked', 'toppled', 'step-b', 'jumping', 'grumpy', 'landed', 'dozing');
-    if (wasDozing && !isMini(dock)) {
+    if (wasDozing) {
       const sprite = dock.querySelector('.pixel-sprite');
-      if (sprite) sprite.innerHTML = buildSpriteSVG(dock.dataset.provider || 'muse', { shut: false });
+      if (sprite) sprite.innerHTML = buildSpriteSVG(dock.dataset.species || 'clawd', { shut: false });
     }
     dock.style.left = ''; dock.style.top = ''; dock.style.transform = '';
+    // Pulang tanpa teleport: patroli dilanjutkan dari fase acak di tengah
+    // bar (animation-delay negatif), bukan lompat ke left:12px.
+    dock.style.animationDelay = `${(-Math.random() * 30).toFixed(1)}s`;
     const home = dock._pcHome;
     if (home && home.parent) home.parent.insertBefore(dock, home.next);
     maybeStopPhysLoop();
@@ -874,7 +899,7 @@
       if (f.x + f.w > vw) { f.x = vw - f.w; f.vx = -Math.abs(f.vx) * RESTITUTION; }
       if (f.y < 0) { f.y = 0; f.vy = Math.abs(f.vy) * RESTITUTION; }
       // Tabrakan dengan companion lain (ala Prism: bump / dragBump /
-      // ballisticBump -> drag_social; kena kepiting -> mini_crabs).
+      // ballisticBump -> drag_social).
       const now = (typeof performance !== 'undefined') ? performance.now() : 0;
       if (now - f.hitAt > 150) {
         for (const other of docks()) {
@@ -886,29 +911,27 @@
           if (!overlap) continue;
           f.hitAt = now;
           const colId = columnOf(other.id);
-          const crabInvolved = isMini(dock) || isMini(other);
           if (colId) {
             collapseColumn(colId); // kena tumpukan -> roboh semua
-            record(crabInvolved ? 'mini_crabs' : 'drag_social', providerOf(other));
-          } else if (isMini(other)) {
-            // Kepiting kena lemparan -> mental terbang (mini_crabs).
-            startFlight(other, f.vx * 0.5, -220, { mode: 'fall' });
-            record('mini_crabs', providerOf(other));
-          } else if (isMini(dock)) {
-            jump(other); // kepiting nabrak yang sendirian -> goyang
-            record('mini_crabs', providerOf(other));
+            record('drag_social', speciesOf(other));
           } else {
             jump(other); // kena yang sendirian -> cuma goyang
-            record('drag_social', providerOf(other));
+            record('drag_social', speciesOf(other));
           }
           f.vx = -f.vx * 0.6;
           f.vy = -160;
           break;
         }
       }
-      // Mendarat kembali di bar asalnya (hanya kalau datang dari atas garis bar).
+      // Mendarat kembali di bar asalnya (hanya kalau datang dari atas garis bar
+      // DAN sudah cukup pelan — lemparan kencang (|vx| >= 200) TIDAK boleh
+      // "ditangkap" bar di tengah jalan: kucing yang dilempar ke menara
+      // harus sampai ke menara dulu, bukan mendarat di bar sebelum menabrak.
+      // Fix 13 Des 08:xx WIB: B7 companion-vm gagal intermiten — kucing
+      // vx=-700 mendarat di bar asalnya di langkah ~10, sebelum mencapai
+      // menara di langkah ~12.)
       let landed = false;
-      if (f.vy > 0 && dock._pcHome && dock._pcHome.parent) {
+      if (f.vy > 0 && Math.abs(f.vx) < 200 && dock._pcHome && dock._pcHome.parent) {
         const wr = dock._pcHome.parent.getBoundingClientRect();
         if (wr.width > 0) {
           const barTop = wr.top;
@@ -918,22 +941,21 @@
         }
       }
       if (landed) { landSquash(dock); returnHome(dock); continue; }
-      // Lantai bawah window. Pantulan ala Prism: maks 2x (companion) /
-      // 1x (mini), restitusi 0.36 / 0.32 — lalu diam & pulang.
+      // Lantai bawah window. Pantulan ala Prism: maks 2x,
+      // restitusi 0.36 — lalu diam & pulang.
       const floorY = vh - f.h - 4;
       if (f.y >= floorY) {
         f.y = floorY;
-        const mini = isMini(dock);
-        const maxB = mini ? 1 : 2;
-        const rest = mini ? 0.32 : 0.36;
+        const maxB = 2;
+        const rest = 0.36;
         if (Math.abs(f.vy) > 260 && f.bounces < maxB) {
-          f.vy = -f.vy * rest; f.vx *= mini ? 0.78 : 0.82; f.bounces += 1;
+          f.vy = -f.vy * rest; f.vx *= 0.82; f.bounces += 1;
         } else {
           f.vy = 0; f.vx *= 0.75;
           if (Math.abs(f.vx) < 25) {
             delete _state.flying[id];
             landSquash(dock);
-            if (f.mode === 'throw' && !mini) {
+            if (f.mode === 'throw') {
               // Habis dilempar -> sewot sebentar (toss_angry, gaya Prism).
               dock.classList.add('grumpy');
               flashBubble(dock, 'hmp!', 1500);
@@ -978,13 +1000,11 @@
   }
 
   // Letak pelan di atas companion lain -> menempel jadi tumpukan (diam).
-  // Kepiting mini tidak bisa menumpuk / ditumpuki (dia pelempar, bukan menara).
   function tryStack(dragged) {
-    if (isMini(dragged)) return false;
     const dr = rectOf(dragged);
     const cx = dr.left + dr.width / 2, bottom = dr.bottom;
     for (const other of docks()) {
-      if (other === dragged || isMini(other) || _state.flying[other.id]) continue;
+      if (other === dragged || _state.flying[other.id]) continue;
       let target = other, targetRect = rectOf(other);
       const colId = columnOf(other.id);
       if (colId) { const top = columnTopRect(colId); target = dockEl(top.id); targetRect = top.rect; }
@@ -1001,7 +1021,7 @@
         target.classList.add('stacked');
         if (colId) _state.stacks[colId].members.push(dragged.id);
         else _state.stacks[other.id] = { members: [other.id, dragged.id] };
-        record('tower_stack', providerOf(dragged));
+        record('tower_stack', speciesOf(dragged));
         return true;
       }
     }
@@ -1026,19 +1046,21 @@
     if (_state.flying[dock.id] || (_state.drag && _state.drag.dock === dock)) return;
     // Alt+klik = kasih kopi (diadopsi dari Prism feedActor). Return awal:
     // tanpa drag, tanpa poke — hanya feed.
-    if (e.altKey && !isMini(dock)) { doFeed(dock, 'coffee'); return; }
+    if (e.altKey) { doFeed(dock, 'coffee'); return; }
     if (_state.returnTimers[dock.id]) { clearTimeout(_state.returnTimers[dock.id]); delete _state.returnTimers[dock.id]; }
     // Bangunin yang lagi doze -> grumpy (ala Prism sleepWakeGrumpy).
     if (dock.classList.contains('dozing')) {
       setDoze(dock, false);
-      record('sleep_wake', dock.dataset.provider || 'muse');
+      record('sleep_wake', speciesOf(dock));
       flashBubble(dock, 'hmp!', 1500);
       dock.classList.add('grumpy');
       setTimeout(() => dock.classList.remove('grumpy'), 1600);
     } else {
       pokeActivity(dock);
     }
-    detachFromColumn(dock); // pegang anggota tumpukan -> lepas dari kolom (atasnya jatuh)
+    // JANGAN lepas dari tumpukan di sini: klik/colek biasa (tanpa drag)
+    // tidak boleh merobohkan menara. detachFromColumn hanya saat dock
+    // benar-benar DIANGKAT (onPointerMove, sesudah melewati ambang lift).
     const r = rectOf(dock);
     const t = (typeof performance !== 'undefined') ? performance.now() : Date.now();
     _state.drag = {
@@ -1061,9 +1083,11 @@
     const dx = e.clientX - drag.startX, dy = e.clientY - drag.startY;
     if (!drag.lifted && (Math.abs(dx) > 6 || Math.abs(dy) > 8)) {
       liftToOverlay(drag.dock);
+      // Baru diangkat -> lepas dari kolom (anggota di atasnya jatuh).
+      detachFromColumn(drag.dock);
       drag.dock.classList.add('held');
       drag.lifted = true;
-      record(isMini(drag.dock) ? 'mini_crabs' : 'drag_social', providerOf(drag.dock));
+      record('drag_social', speciesOf(drag.dock));
     }
     if (!drag.lifted) return;
     const w = drag.rect.width, h = drag.rect.height;
@@ -1094,7 +1118,7 @@
     const v = velocityFromSamples(drag.samples);
     const speed = Math.hypot(v.vx, v.vy);
     if (speed >= FLICK_MIN) {
-      record(isMini(dock) ? 'mini_crabs' : 'toss_angry', providerOf(dock)); // dilempar -> sewot
+      record('toss_angry', speciesOf(dock)); // dilempar -> sewot
       startFlight(dock, v.vx, v.vy, { mode: 'throw' }); // LEMPAR
       return;
     }
@@ -1107,7 +1131,7 @@
   function _throwDock(dockOrId, vx, vy) {
     const dock = dockEl(dockOrId);
     if (!dock || isReducedMotion()) return false;
-    record(isMini(dock) ? 'mini_crabs' : 'toss_angry', providerOf(dock));
+    record('toss_angry', speciesOf(dock));
     startFlight(dock, vx, vy, { mode: 'throw' });
     return true;
   }
@@ -1129,7 +1153,7 @@
     const colId = columnOf(target.id);
     if (colId) _state.stacks[colId].members.push(dock.id);
     else _state.stacks[target.id] = { members: [target.id, dock.id] };
-    record('tower_stack', providerOf(dock));
+    record('tower_stack', speciesOf(dock));
     return true;
   }
 
@@ -1138,31 +1162,18 @@
     _state.started = true;
     if (typeof document === 'undefined') return;
     docks().forEach((dock) => {
-      if (!dock._pcHome) dock._pcHome = { parent: dock.parentNode, next: dock.nextSibling };
-      if (isMini(dock)) {
-        const sprite = dock.querySelector('.pixel-sprite');
-        if (sprite && !sprite.querySelector('svg')) sprite.innerHTML = buildSpriteSVG(CRAB_ID);
-      } else {
-        setProvider(dock, dock.dataset.provider || 'muse');
-      }
-      _state.perDock[dock.id] = { jumpIn: _rand(40, 90), heartIn: _rand(120, 220), lastActive: Date.now() };
-      // Balik arah sprite tiap ujung patroli (animasi alternate).
-      dock.addEventListener('animationiteration', () => _flipFacing(dock));
-      // Drag + angkat + tumpuk + lempar.
-      dock.addEventListener('pointerdown', onPointerDown);
-      // Klik kanan = kasih donat (diadopsi dari Prism feedActor); kepiting
-      // mini dikecualikan — menu konteks tetap muncul untuknya.
-      dock.addEventListener('contextmenu', (e) => {
-        if (isMini(dock)) return;
-        e.preventDefault();
-        doFeed(dock, 'donut');
-      });
-      // Tatapan (ripple_gaze): arahkan kursor ke companion.
-      dock.addEventListener('pointerenter', () => {
-        if (isMini(dock)) record('mini_crabs', providerOf(dock));
-        else record('ripple_gaze', providerOf(dock));
-      });
+      wireDock(dock);
     });
+    // Fase patroli tersebar: 4 spesies di satu bar tidak menumpuk di
+    // titik yang sama (delay negatif tersebar 30 dtk / jumlah dock).
+    for (const wrap of ['.cu-composer-wrap', '.api-composer-wrap']) {
+      const wrapEl = document.querySelector(wrap);
+      if (!wrapEl) continue;
+      const ds = Array.from(wrapEl.querySelectorAll('.pixel-companion-dock'));
+      ds.forEach((dock, i) => {
+        dock.style.animationDelay = `${(-(i * (30 / Math.max(1, ds.length)))).toFixed(1)}s`;
+      });
+    }
     document.addEventListener('visibilitychange', () => {
       setPaused(document.hidden);
       if (document.hidden) saveBondNow(); // flush bond (ala Prism)
@@ -1172,9 +1183,10 @@
   }
 
   return {
-    PROVIDER_IDS,
-    PROVIDER_COLORS,
-    PROVIDER_NAMES,
+    SPECIES,
+    SPECIES_COLORS,
+    SPECIES_NAMES,
+    SLOT_DOCK_IDS,
     SPRITES,
     HEART_COLOR,
     TICK_MS,
@@ -1182,20 +1194,17 @@
     FLICK_MIN,
     GRAVITY,
     THROW_MAX,
-    CRAB_ID,
-    CRAB_COLOR,
     BOND_LEVELS,
     CODEX_CATALOG,
     CODEX_META,
     BOND_KEY,
     buildSpriteSVG,
     buildHeartSVG,
-    detectProvider,
-    providerColor,
-    providerOf,
-    isMini,
-    setProvider,
-    setProviderForSlot,
+    speciesColor,
+    speciesOf,
+    dockBySpecies,
+    renderSpecies,
+    docksForSlot,
     setEnabled,
     setPaused,
     isReducedMotion,

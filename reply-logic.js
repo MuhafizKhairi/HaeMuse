@@ -275,6 +275,95 @@ function isHistoryDump(raw) {
 }
 
 /**
+ * Deteksi dump riwayat berupa deretan SAPAAN lama (bug live 13 Des 2026
+ * 10:30 WIB, v0.4.5): slot Axiom menampilkan balasan baru + 8 sapaan lama
+ * ("Hai juga. Belum tidur? ... Haloo, AXIOM di sini. Ada apa?") sebagai
+ * "balasan". isHistoryDump BUTA terhadap dump ini: totalnya cuma ~600
+ * karakter (di bawah ambang 1000) dan tidak ada stempel jam / penanda
+ * jadwal — cuma baris-baris sapaan pendek + nomor daftar kosong ("2.").
+ * Ciri dump sapaan: banyak baris (≥5) yang sebagian besar (≥60%) adalah
+ * sapaan / pertanyaan basa-basi ke user, bukan isi. Balasan asli yang sah
+ * hampir tidak pernah berisi ≥4 baris sapaan — sapaan balasan normal cuma
+ * 1-3 baris ("Hai halo juga, Hafiz!").
+ */
+const GREETING_OPENER_RE = /^(hai+|halo+|hi+|hello|hey|selamat\s+(pagi|siang|sore|malam)|pagi|siang|sore|malam|bisa dong|siap dong|gas)\b/i;
+const USER_QUESTION_RE = /(gimana|apa kabar|kabar|belum tidur|udah sarapan|sudah sarapan|harimu|harinya|mau dibantu|mau dikerjakan|ada (yang|apa)|tugas apa)\b/i;
+// Kata isi tugas — baris yang memuat ini BUKAN sapaan (mis. "Siap, sudah
+// dicek — semuanya normal." atau "Pagi! Sudah ditambah 7 acak ke Sumber
+// Urip."), walau diawali kata sapaan.
+const TASK_CONTENT_RE = /\b(dicek|ditambah|normal|galon|invoice|tambah|acak|sumber urip|stok|transaksi|laporan|kuota|beres|selesai|cek|Rp\s?\d|\d{1,2}[:.]\d{2})\b/i;
+const BARE_FRAGMENT_RE = /^\d+[.)]\s*$/;
+
+function isGreetingLine(line) {
+  const l = String(line || '').trim();
+  if (!l || l.length > 90) return false;
+  if (TASK_CONTENT_RE.test(l)) return false;
+  if (GREETING_OPENER_RE.test(l)) return true;
+  if (/[?]\s*$/.test(l) && USER_QUESTION_RE.test(l)) return true;
+  return false;
+}
+
+function isGreetingHistoryDump(raw) {
+  const cleaned = cleanLines(raw);
+  if (!cleaned) return false;
+  const lines = cleaned.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 5) return false;
+  let greet = 0;
+  let frag = 0;
+  for (const l of lines) {
+    if (isGreetingLine(l)) greet++;
+    else if (BARE_FRAGMENT_RE.test(l)) frag++;
+  }
+  return greet >= 4 && (greet + frag) / lines.length >= 0.6;
+}
+
+/** Buang baris sapaan + nomor daftar kosong dari teks dump sapaan. */
+function stripGreetingDumpLines(raw) {
+  const lines = cleanLines(raw).split('\n').map((l) => l.trim()).filter(Boolean);
+  return lines.filter((l) => !isGreetingLine(l) && !BARE_FRAGMENT_RE.test(l)).join('\n');
+}
+
+/** Apakah satu item kandidat SELURUHNYA baris sapaan / nomor kosong? */
+function isAllGreetingItem(text) {
+  const lines = cleanLines(text).split('\n').map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) return false;
+  return lines.every((l) => isGreetingLine(l) || BARE_FRAGMENT_RE.test(l));
+}
+
+/**
+ * Buang item-item yang seluruhnya sapaan lama dari daftar kandidat —
+ * tapi HANYA kalau ada ≥3 item seperti itu (deretan sapaan = riwayat,
+ * bukan balasan). Balasan sapaan yang sah ("Hai halo juga, Hafiz!")
+ * cuma 1 blok, jadi tidak ikut terbuang.
+ */
+function dropGreetingHistoryItems(list) {
+  if (!Array.isArray(list)) return list;
+  const dropIdx = [];
+  list.forEach((c, i) => { if (c && isAllGreetingItem(c)) dropIdx.push(i); });
+  if (dropIdx.length < 3) return list;
+  return list.filter((_, i) => !dropIdx.includes(i));
+}
+
+/**
+ * Pengaman akhir untuk kandidat yang sudah digabung: kalau gabungannya
+ * ternyata dump riwayat (panjang atau sapaan), coba selamatkan isinya
+ * dengan membuang baris sapaan; kalau tidak ada sisa berarti -> null
+ * (polling lanjut, jangan tampilkan dump sebagai balasan).
+ */
+function sanitizeJoined(joined) {
+  if (!joined) return null;
+  if (isSessionList(joined)) return null;
+  if (isHistoryDump(joined) || isGreetingHistoryDump(joined)) {
+    const stripped = stripGreetingDumpLines(joined);
+    if (stripped && stripped.length >= 2 &&
+        !isHistoryDump(stripped) && !isGreetingHistoryDump(stripped) &&
+        !isSessionList(stripped)) return stripped;
+    return null;
+  }
+  return joined;
+}
+
+/**
  * Buang urutan blok terpisah yang bersama-sama membentuk daftar sesi/riwayat
  * (mis. tiap <li> sidebar masuk sebagai blok sendiri), tanpa membuang balasan
  * asli yang muncul sebelum atau sesudahnya.
@@ -424,6 +513,12 @@ function extractAfterEcho(t, sentText) {
     if (rest.length >= 2 && !CHROME_RE.test(rest) &&
         !SESSION_CHROME_RE.test(rest) && !isSessionList(rest) &&
         !isHistoryDump(rest)) {
+      // Dump sapaan (bug live 13 Des 10:30 WIB): selamatkan isinya dengan
+      // membuang baris sapaan; kalau tidak ada sisa -> null.
+      if (isGreetingHistoryDump(rest)) {
+        const stripped = stripGreetingDumpLines(rest);
+        return stripped && stripped.length >= 2 ? stripped : null;
+      }
       return rest;
     }
   }
@@ -486,6 +581,14 @@ function cleanCandidate(raw, sentText, opts = {}) {
   if (finalNorm === sentNorm || finalNorm === core) return null;
   if (CHROME_RE.test(finalNorm) || SESSION_CHROME_RE.test(finalNorm)) return null;
   if (isSessionList(t)) return null;
+  // Dump sapaan satu blok (bug live 13 Des 10:30 WIB): buang baris
+  // sapaannya, kembalikan sisanya (balasan baru) kalau masih ada.
+  if (isGreetingHistoryDump(t)) {
+    const stripped = stripGreetingDumpLines(t);
+    if (stripped && stripped.length >= 2 && !isGreetingHistoryDump(stripped) &&
+        !isSessionList(stripped)) return stripped;
+    return null;
+  }
   return t;
 }
 
@@ -516,6 +619,22 @@ function countEchoes(blocks, sentText) {
 }
 
 /**
+ * Tanda tangan snapshot buat baseline STABIL (bug 13 Des 07:49 WIB):
+ * dua snapshot berurutan dianggap sama kalau jumlah blok + panjang ekor
+ * + teks blok pertama/terakhir sama. Dipakai runChatUtamaSlot di main.js
+ * sebelum polling — baseline yang diterima harus stabil, bukan sekadar
+ * tidak kosong (cold load SPA me-render riwayat bertahap, snapshot
+ * pertama yang tidak kosong itu separuh riwayat).
+ */
+function baselineSignature(snap) {
+  if (!snap || !Array.isArray(snap.blocks)) return 'none';
+  const bs = snap.blocks;
+  const first = bs.length ? String((bs[0] && bs[0].t) || '').slice(0, 80) : '';
+  const last = bs.length ? String((bs[bs.length - 1] && bs[bs.length - 1].t) || '').slice(0, 80) : '';
+  return `${bs.length}|${String(snap.tail || '').length}|${first}|${last}`;
+}
+
+/**
  * Ambil balasan dari snapshot halaman.
  * snapshot: { blocks: [{t, role, area?}], tail: string, generating: bool }
  * baseline: snapshot sebelum kirim (atau array blok lama), boleh null.
@@ -539,6 +658,18 @@ function pickReply(snapshot, baseline, sentText) {
   blocks.forEach((b, i) => {
     if (!isSessionList(rawTextOf(b)) && isEchoTextMatch(b, sentText)) echoTextIdx = i;
   });
+  // Apakah Muse masih menghasilkan balasan (tombol Stop ada)? Selama
+  // generating, HANYA jangkar gema yang TEKSNYA cocok yang dipercaya
+  // (celah 13 Des ~11:10 WIB, audit v0.4.6): baseline SEPARUH (cold load,
+  // render jeda >1,2 dtk sehingga gate "tenang" lolos) membuat hitungan
+  // gema undercount — gema LAMA role-'user' dikira gema baru
+  // (countEchoes(snapshot) > countEchoes(baseline separuh)) lalu Jalur A
+  // mengembalikan riwayat lama ("Oke, di CEO masuk normal sih Hafiz.")
+  // sebagai "balasan". Jangkar role-only tidak cukup selama generating;
+  // kalau gema baru belum ter-render, polling harus menunggu (null),
+  // bukan menebak dari riwayat lama. Kalau generating sudah false, DOM
+  // dianggap tenang dan perilaku lama tetap berlaku.
+  const generating = !!snapshot.generating;
 
   // --- Jalur A: posisi setelah gema pesan kita ---
   let echoIdx = -1;
@@ -550,21 +681,26 @@ function pickReply(snapshot, baseline, sentText) {
   // Baseline kosong: echoIdx role-only (gema lama) tidak dipercaya —
   // pakai echoTextIdx; kalau tidak ada gema berteks cocok, jalur A lewat.
   const effEchoIdx = baselineEmpty ? echoTextIdx : echoIdx;
-  if (effEchoIdx !== -1 && (baselineEmpty || echoIsNew)) {
+  // Celah 13 Des ~11:10 WIB: selama generating, gema role-only (bukan
+  // teks-cocok) tidak boleh jadi jangkar — itu bisa gema LAMA yang lolos
+  // hitungan karena baseline separuh. Jangkar harus gema berteks cocok.
+  const echoIsTextAnchored = effEchoIdx === echoTextIdx;
+  if (effEchoIdx !== -1 && (baselineEmpty || echoIsNew) &&
+      (!generating || echoIsTextAnchored)) {
     const rawAfter = [];
     for (let i = effEchoIdx + 1; i < blocks.length; i++) {
       if (isEcho(blocks[i], sentText)) continue;
       rawAfter.push(blocks[i]);
     }
-    const after = filterSessionRuns(rawAfter)
+    const after = dropGreetingHistoryItems(filterSessionRuns(rawAfter)
       .map((b) => cleanCandidate(rawTextOf(b), sentText, { trustPosition: !baselineEmpty }))
-      .filter(Boolean);
-    const joined = joinCandidates(after);
-    if (joined && !isSessionList(joined)) return truncateReply(joined);
+      .filter(Boolean));
+    const joined = sanitizeJoined(joinCandidates(after));
+    if (joined) return truncateReply(joined);
     // Blok setelah gema belum ada — mungkin balasan masih di dalam
     // blok kontainer yang sama dengan gema.
-    const inContainer = extractAfterEcho(rawTextOf(blocks[effEchoIdx]), sentText);
-    if (inContainer && !isSessionList(inContainer)) return truncateReply(inContainer);
+    const inContainer = sanitizeJoined(extractAfterEcho(rawTextOf(blocks[effEchoIdx]), sentText));
+    if (inContainer) return truncateReply(inContainer);
   }
 
   // --- Jalur A2: gema terpecah jadi beberapa blok berurutan ---
@@ -584,11 +720,11 @@ function pickReply(snapshot, baseline, sentText) {
         if (isEcho(blocks[i], sentText)) continue;
         rawAfter.push(blocks[i]);
       }
-      const after = filterSessionRuns(rawAfter)
+      const after = dropGreetingHistoryItems(filterSessionRuns(rawAfter)
         .map((b) => cleanCandidate(rawTextOf(b), sentText, { trustPosition: !baselineEmpty }))
-        .filter(Boolean);
-      const joined = joinCandidates(after);
-      if (joined && !isSessionList(joined)) return truncateReply(joined);
+        .filter(Boolean));
+      const joined = sanitizeJoined(joinCandidates(after));
+      if (joined) return truncateReply(joined);
     }
   }
 
@@ -609,9 +745,26 @@ function pickReply(snapshot, baseline, sentText) {
   // Baseline kosong: jangkarnya gema berteks cocok (echoTextIdx) — kalau
   // tidak ada, jalur B dilewati total: tanpa jangkar, SEMUA blok lama
   // terlihat "baru" vs baseline kosong (bug 3).
+  // BUG live 13 Des 10:49 WIB (Ceo, riwayat LEBIH PANJANG dari Axiom):
+  // jangkar gema wajib saat Muse MASIH MENGHASILKAN balasan. Baseline
+  // SEPARUH (cold load, tidak sempat stabil dalam 6–8 percobaan — main.js
+  // memakai snapshot terakhir apa adanya) + gema belum ter-render =
+  // echoCutoff -1, lalu riwayat lama yang mengalir masuk (baris BUKAN
+  // sapaan, mis. "Oke, di CEO masuk normal sih Hafiz.") lolos sebagai
+  // "baru" di multiset — persis saat generating=true (tombol Stop ada,
+  // balasan asli belum selesai). Kalau generating sudah false, DOM
+  // dianggap tenang dan blok segar memang balasan baru (tes 17c: gema
+  // tidak ter-render tapi balasan sudah lengkap) — jalur B tetap jalan.
   const echoCutoff = baselineEmpty ? echoTextIdx
-    : (echoIdx !== -1 ? echoIdx : (echoWin ? echoWin.end : -1));
-  const skipB = baselineEmpty && echoCutoff === -1;
+    : (generating
+      // Celah 13 Des ~11:10 WIB: selama generating, jangkar role-only
+      // tidak dihitung — gema lama bisa jadi cutoff lalu blok riwayat
+      // sesudahnya (yang tak ada di baseline separuh) dikira "baru".
+      // Jangkar harus berteks cocok, atau jendela gema terpecah (A2)
+      // yang memang berjangkar jarum pesan.
+      ? (echoTextIdx !== -1 ? echoTextIdx : (echoWin ? echoWin.end : -1))
+      : (echoIdx !== -1 ? echoIdx : (echoWin ? echoWin.end : -1)));
+  const skipB = echoCutoff === -1 && generating;
   for (let bi = 0; bi < blocks.length && !skipB; bi++) {
     const b = blocks[bi];
     // Baris gema yang terpecah (jalur A2) bukan balasan baru.
@@ -633,42 +786,72 @@ function pickReply(snapshot, baseline, sentText) {
     }
     rawFresh.push(b);
   }
-  const fresh = filterSessionRuns(rawFresh)
+  const fresh = dropGreetingHistoryItems(filterSessionRuns(rawFresh)
     .map((b) => cleanCandidate(rawTextOf(b), sentText))
-    .filter(Boolean);
-  const joinedFresh = joinCandidates(fresh);
-  if (joinedFresh && !isSessionList(joinedFresh)) return truncateReply(joinedFresh);
+    .filter(Boolean));
+  const joinedFresh = sanitizeJoined(joinCandidates(fresh));
+  if (joinedFresh) return truncateReply(joinedFresh);
 
   // --- Jalur D: blok tambahan di akhir (posisi, bukan teks) ---
   // Kalau teks balasan sama persis dengan balasan lama, multiset (jalur B)
   // melewatkannya. Tapi blok baru selalu menempel di AKHIR urutan DOM.
   // Aman hanya kalau awalan snapshot sama persis dengan baseline
   // (urutan blok stabil), sehingga yang diambil pasti blok baru.
+  // BUG 13 Des 07:49 WIB: awalan yang sama TIDAK CUKUP kalau baseline
+  // SEPARUH (cold load: baseline cuma 1 blok pertama riwayat, live
+  // diawali blok yang sama) — "blok tambahan" itu riwayat LAMA yang
+  // baru ter-render, bukan balasan. Jadi kalau gema ketemu di snapshot,
+  // jalur D hanya boleh mengambil blok SETELAH gema (prinsip yang sama
+  // dengan echoCutoff di jalur B): blok sebelum gema tidak pernah jadi
+  // balasan, seberapa pun "baru" kelihatannya dibanding baseline.
   if (baseBlocks.length > 0 && blocks.length > baseBlocks.length) {
     let prefixOk = true;
     for (let i = 0; i < baseBlocks.length; i++) {
       if (textOf(blocks[i]) !== textOf(baseBlocks[i])) { prefixOk = false; break; }
     }
-    if (prefixOk) {
-      const appended = filterSessionRuns(blocks.slice(baseBlocks.length))
+    // BUG live 13 Des 10:49 WIB (Ceo): prefix yang cocok TIDAK CUKUP
+    // kalau baseline SEPARUH — awalan 3 blok pertama riwayat selalu
+    // cocok, lalu "blok tambahan" itu riwayat LAMA yang baru ter-render.
+    // Tanpa jangkar gema + saat masih generating, jalur D dilewati.
+    const echoCutoffD = baselineEmpty ? echoTextIdx
+      : (generating
+        // Sama seperti jalur B (celah 13 Des ~11:10 WIB): selama
+        // generating, jangkar role-only tidak dihitung.
+        ? (echoTextIdx !== -1 ? echoTextIdx : (echoWin ? echoWin.end : -1))
+        : (echoIdx !== -1 ? echoIdx : (echoWin ? echoWin.end : -1)));
+    const skipD = echoCutoffD === -1 && generating;
+    if (prefixOk && !skipD) {
+      const appendFrom = echoCutoffD !== -1
+        ? Math.max(baseBlocks.length, echoCutoffD + 1)
+        : baseBlocks.length;
+      const appended = dropGreetingHistoryItems(filterSessionRuns(blocks.slice(appendFrom))
         .map((b) => cleanCandidate(rawTextOf(b), sentText))
-        .filter(Boolean);
-      const joinedAppended = joinCandidates(appended);
-      if (joinedAppended && !isSessionList(joinedAppended)) {
+        .filter(Boolean));
+      const joinedAppended = sanitizeJoined(joinCandidates(appended));
+      if (joinedAppended) {
         return truncateReply(joinedAppended);
       }
     }
   }
 
   // --- Jalur C: ekor teks <main> setelah pesan kita ---
+  // Celah 13 Des ~11:10 WIB: selama generating DAN tanpa jangkar gema
+  // berteks cocok, jalur C dilewati total — extractAfterEcho memakai
+  // lastIndexOf jarum, dan kalau pesan yang dikirim DIULANG (jarum sudah
+  // ada di riwayat lama), ia mengembalikan balasan LAMA sesudah kemunculan
+  // lama itu sebagai "balasan". Kalau gema baru sudah ter-render (teks
+  // cocok / jendela terpecah), kemunculan TERAKHIR jarum adalah gema baru,
+  // jadi jalur C aman. Kalau generating sudah false, DOM tenang dan jalur
+  // C tetap jalan seperti biasa.
+  if (generating && echoTextIdx === -1 && !echoWin) return null;
   const tail = norm(snapshot.tail || '');
   if (tail && tail !== norm(baseTail)) {
     const rest = extractAfterEcho(tail, sentText);
     if (rest) {
       // Potong chrome komposer/saran yang mungkin ikut di ekor.
       const cut = rest.split(/\s+(Kirim pesan|Tulis pesan|Message Muse|Ask anything|Lampirkan|Attach)\b/i)[0];
-      const c = cleanCandidate(cut, sentText);
-      if (c && !isSessionList(c)) return truncateReply(c);
+      const c = sanitizeJoined(cleanCandidate(cut, sentText));
+      if (c) return truncateReply(c);
     }
   }
   return null;
@@ -690,6 +873,7 @@ function decideCompletion({ candidate, lastChangeAt, now, generating, deadline }
 module.exports = {
   pickReply,
   decideCompletion,
+  baselineSignature,
   isEcho,
   isEchoTextMatch,
   extractAfterEcho,
@@ -697,6 +881,8 @@ module.exports = {
   lastLineNeedle,
   isSessionList,
   isHistoryDump,
+  isGreetingHistoryDump,
+  stripGreetingDumpLines,
   isExcludedBlock,
   truncateReply,
   MAX_REPLY_CHARS,

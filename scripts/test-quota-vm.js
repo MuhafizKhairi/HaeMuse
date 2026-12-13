@@ -13,6 +13,12 @@ const assert = require('assert');
 const { app, WebContentsView } = require('electron');
 const {
   parseWebQuotaText,
+  parseUsageJson,
+  quotaInterceptScript,
+  subscriptionDetailToQuota,
+  scanEmbeddedQuotaScript,
+  fetchSubscriptionActionDirect,
+  openUsageDialogAndScrapeScript,
   pollScrapeForQuota,
   buildQuotaDiag,
   summarizeQuotaDiag,
@@ -234,6 +240,106 @@ async function main() {
     check('diagnosa halaman tanpa kuota sebut URL & isi halaman', sum.includes('/settings') && sum.includes('karakter'), sum);
     const diagEmpty = buildQuotaDiag([{ url: `${base}/settings/usage`, finalUrl: `${base}/settings/usage`, text: '' }], 'halaman kosong');
     check('diagnosa halaman kosong sebut 0 karakter', summarizeQuotaDiag(diagEmpty).includes('0 karakter'), summarizeQuotaDiag(diagEmpty));
+    // 7) v0.4.4 — subscription.usage tertanam di dokumen awal (RSC/inline
+    //    script): wrapper fetch/XHR tidak melihatnya, jadi scan dokumen
+    //    sekali tiap load harus menangkap 86% tanpa hidden view.
+    const EMBEDDED_HTML = `<!doctype html><html><head><meta charset="utf-8"></head>
+<body><div id="chat">halo</div>
+<script id="rsc">{"subscription":{"usage":{"percentUsed":86,"resetsAt":1797206400000,"quotaStatus":"OK"},"tier":{"name":"Free"},"usageRowValueLabel":"86% digunakan","topupBalance":50000000,"topupTotal":50000000}}</script>
+</body></html>`;
+    server.removeAllListeners('request');
+    server.on('request', (req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(EMBEDDED_HTML); });
+    await qview.webContents.loadURL(`${base}/chat`);
+    await sleep(300);
+    const embedded = await qview.webContents.executeJavaScript(scanEmbeddedQuotaScript(), true);
+    const pEmb = embedded ? parseUsageJson(embedded) : null;
+    check('scan dokumen tertanam tangkap subscription.usage 86% (tanpa hidden view)', pEmb && pEmb.pct === 86, `pct=${pEmb && pEmb.pct}`);
+    check('scan dokumen tertanam tangkap reset 14 Des + token tambahan 50 M', pEmb && pEmb.resetText === 'Reset 14 Des' && pEmb.additionalTokensText === 'Token tambahan 0% (sisa 50 M token)', JSON.stringify(pEmb));
+
+    // 8) v0.4.4 — Next.js App Router self.__next_f.push([1,"..."]) + wrapper
+    //    quotaInterceptScript(): harus tangkap 86%, reset 14 Des, topup 50M.
+    const NEXT_F_HTML = `<!doctype html><html><head><meta charset="utf-8"></head>
+<body><div id="chat">halo</div>
+<script>(self.__next_f=self.__next_f||[]).push([1,${JSON.stringify('5:["$","$L1",null,{"subscription":{"usage":{"percentUsed":86,"resetsAt":1797206400000,"quotaStatus":"OK"},"usageRowLabel":"Paket gratis","topupBalance":50000000,"topupTotal":50000000}}]\n')}])</script>
+</body></html>`;
+    server.removeAllListeners('request');
+    server.on('request', (req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(NEXT_F_HTML); });
+    await qview.webContents.loadURL(`${base}/chat-nextf`);
+    await sleep(300);
+    await qview.webContents.executeJavaScript(quotaInterceptScript(), true);
+    const detailNextF = await qview.webContents.executeJavaScript(`window.__haeQuotaDetail || null`, true);
+    const qNextF = subscriptionDetailToQuota(detailNextF);
+    check('quotaInterceptScript tangkap self.__next_f tertanam (86%, Reset 14 Des, topup 50 M)',
+      qNextF && qNextF.pct === 86 && qNextF.resetText === 'Reset 14 Des' && qNextF.additionalTokensText === 'Token tambahan 0% (sisa 50 M token)',
+      JSON.stringify(qNextF));
+
+    // 9) v0.4.4 — ldjx7 (Apache-2.0): discovery bundle + POST server action
+    //    fetchSubscriptionAction langsung via HTTP + cookie.
+    const ACTION_ID = '40deadbeef1234567890abcdef1234567890abcd';
+    server.removeAllListeners('request');
+    server.on('request', (req, res) => {
+      if (req.method === 'POST' && req.headers['next-action'] === ACTION_ID && (req.headers.cookie || '').includes('muse_sess=ok')) {
+        res.writeHead(200, { 'Content-Type': 'text/x-component' });
+        res.end('0:{"a":"$@1"}\n1:{"subscription":{"usage":{"percentUsed":86,"resetsAt":1797206400000,"quotaStatus":"OK"},"topupBalance":50000000,"topupTotal":50000000}}\n');
+        return;
+      }
+      if (req.url === '/_next/static/chunks/settings-page.js') {
+        res.writeHead(200, { 'Content-Type': 'text/javascript' });
+        res.end(`const ref = createServerReference("${ACTION_ID}", callServer, void 0, void 0, "fetchSubscriptionAction");`);
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end('<!doctype html><html><head><script src="/_next/static/chunks/settings-page.js"></script></head><body>chat</body></html>');
+    });
+    const directRes = await fetchSubscriptionActionDirect({ origin: base, cookieHeader: 'muse_sess=ok' });
+    check('POST fetchSubscriptionAction (ldjx7): discovery + POST kembalikan 86% + Reset 14 Des + topup 50 M',
+      directRes.ok && directRes.actionId === ACTION_ID && directRes.parsed.pct === 86
+      && directRes.parsed.resetText === 'Reset 14 Des'
+      && directRes.parsed.additionalTokensText === 'Token tambahan 0% (sisa 50 M token)',
+      JSON.stringify(directRes));
+
+    // 10) v0.4.4 — muse2api (MIT): fallback klik buka dialog Usage di halaman
+    //     chat, scrape innerText (potong Usage -> Language), tutup kembali,
+    //     dan token tambahan TIDAK hilang saat paket utama 100%.
+    const DIALOG_HTML = `<!doctype html><html lang="id"><head><meta charset="utf-8"><style>
+      #dlg { display: none; position: fixed; inset: 40px; background: #222; color: #fff; padding: 16px; }
+      #dlg.open { display: block; }
+    </style></head><body>
+      <div id="chat">Halaman chat (tidak ada kuota di sini)</div>
+      <button type="button" id="btn-settings" aria-label="Pengaturan">Pengaturan</button>
+      <div id="dlg" role="dialog" aria-modal="true">
+        <div>Akun 12% profil</div>
+        <button type="button" id="tab-usage">Penggunaan</button>
+        <button type="button" id="btn-close" aria-label="Tutup">×</button>
+        <div id="dlg-body"></div>
+      </div>
+      <script>
+        document.getElementById('btn-settings').addEventListener('click', () => {
+          document.getElementById('dlg').classList.add('open');
+        });
+        document.getElementById('tab-usage').addEventListener('click', () => {
+          document.getElementById('dlg-body').innerText =
+            'Penggunaan\\nPaket gratis\\n100% digunakan\\nBatas mingguan diatur ulang pada 14 Des\\nToken tambahan\\n0% digunakan (sisa 50 M token)\\nBahasa\\nZoom 15%';
+        });
+        document.getElementById('btn-close').addEventListener('click', () => {
+          document.getElementById('dlg').classList.remove('open');
+        });
+      </script>
+    </body></html>`;
+    server.removeAllListeners('request');
+    server.on('request', (req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(DIALOG_HTML); });
+    await qview.webContents.loadURL(`${base}/chat-dialog`);
+    await sleep(300);
+    const dlgRes = await qview.webContents.executeJavaScript(openUsageDialogAndScrapeScript(), true);
+    const dlgParsed = dlgRes && dlgRes.text ? parseWebQuotaText(dlgRes.text, 'muse') : null;
+    const dlgStillOpen = await qview.webContents.executeJavaScript(`document.getElementById('dlg').classList.contains('open')`, true);
+    check('fallback dialog-klik (muse2api): baca 100% + Reset 14 Des + Token tambahan 0% (sisa 50 M token) & tutup dialog',
+      dlgRes && dlgRes.ok && dlgParsed && dlgParsed.pct === 100
+      && dlgParsed.resetText === 'Reset 14 Des'
+      && dlgParsed.additionalTokensText === 'Token tambahan 0% (sisa 50 M token)'
+      && dlgStillOpen === false,
+      JSON.stringify({ dlgRes: dlgRes && { ok: dlgRes.ok, len: (dlgRes.text || '').length }, dlgParsed, dlgStillOpen }));
+
     try { qview.webContents.destroy(); } catch (_) {}
     console.log(`\nSemua ${passed} tes integrasi kuota VM lolos.`);
   } finally {

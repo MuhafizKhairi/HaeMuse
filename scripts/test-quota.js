@@ -37,11 +37,23 @@ const {
   looksLikeUsagePage,
   looksLikeLoginPage,
   looksLikeUsageApiUrl,
+  looksLikeRscOrServerAction,
+  looksLikeUsageNetworkEvent,
+  formatTopupTokens,
+  sliceUsageDialogSection,
+  extractEmbeddedQuotaFromText,
   parseUsageJson,
+  parseRscSubscriptionResponse,
+  extractActionIdFromBundle,
+  extractNextScriptUrls,
+  fetchSubscriptionActionDirect,
   mapSubscriptionUsage,
   subscriptionDetailToQuota,
   findSubscriptionUsage,
   quotaInterceptScript,
+  scanEmbeddedQuotaScript,
+  shouldSkipHiddenView,
+  HIDDEN_VIEW_EMPTY_FAIL_LIMIT,
   shouldRefreshQuotaOnUsageActivity,
   normalizeQuotaDiag,
   buildQuotaDiag,
@@ -725,6 +737,242 @@ test('getAccountWorkStatus: botState working/needs_auth dari probe DOM', () => {
   assert.strictEqual(auth.label, 'Butuh otorisasi');
   const idle = getAccountWorkStatus({ kind: 'web', loaded: true, ready: true, sending: false, botState: 'idle' }, NOW);
   assert.strictEqual(idle.code, 'idle');
+});
+
+// 37. Crash 13 Des 05:30 WIB — reclaimIdleViews memanggil view.isDestroyed():
+// WebContentsView TIDAK punya method itu (milik BrowserWindow/WebContents),
+// jadi timer 60 detik melempar TypeError tiap menit saat autoResleep ON.
+// Regresi: main.js tidak boleh lagi mengandung pemanggilan itu.
+test('regresi crash 13 Des: main.js tidak mengandung view.isDestroyed()', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.ok(!/view\.isDestroyed\(\)/.test(src), 'main.js masih memanggil view.isDestroyed()');
+  assert.ok(src.includes('view.webContents.isDestroyed()'), 'guard webContents.isDestroyed() harus ada');
+});
+
+// 38. Backoff hidden-view: setelah 3x halaman kosong (0 karakter), jalur
+// hidden-view /settings dilewati — bukti Diagnosa 13 Des 05:30 WIB.
+test('shouldSkipHiddenView: lewati hidden view setelah 3x kosong beruntun', () => {
+  assert.strictEqual(HIDDEN_VIEW_EMPTY_FAIL_LIMIT, 3);
+  assert.strictEqual(shouldSkipHiddenView(0), false);
+  assert.strictEqual(shouldSkipHiddenView(2), false);
+  assert.strictEqual(shouldSkipHiddenView(3), true);
+  assert.strictEqual(shouldSkipHiddenView(5), true);
+});
+
+// 39. parseUsageJson: objek subscription.usage tertanam di dokumen (RSC /
+// inline script) — 86%, reset 14 Des, topup 50M -> "Token tambahan 0% (sisa 50 M token)".
+test('parseUsageJson baca objek subscription.usage tertanam di dokumen', () => {
+  const embedded = {
+    subscription: {
+      usage: { percentUsed: 86, resetsAt: 1797206400000, quotaStatus: 'OK' },
+      tier: { name: 'Free' },
+      usageRowValueLabel: '86% digunakan',
+      topupBalance: 50000000,
+      topupTotal: 50000000,
+    },
+  };
+  const p = parseUsageJson(embedded);
+  assert.strictEqual(p.pct, 86);
+  assert.strictEqual(p.resetText, 'Reset 14 Des');
+  assert.strictEqual(p.additionalTokensText, 'Token tambahan 0% (sisa 50 M token)');
+  assert.strictEqual(p.extraUsedPercent, 0);
+  assert.strictEqual(p.topupBalance, 50000000);
+  assert.strictEqual(p.topupTotal, 50000000);
+});
+
+// 40. scanEmbeddedQuotaScript: menemukan JSON subscription.usage di dalam
+// <script> dan mengembalikannya sebagai objek (bukan null).
+test('scanEmbeddedQuotaScript temukan subscription.usage di inline script', () => {
+  const script = scanEmbeddedQuotaScript();
+  const sandbox = {
+    document: {
+      querySelectorAll: () => [{
+        textContent: '{"subscription":{"usage":{"percentUsed":86,"resetsAt":1797206400000},"tier":{"name":"Free"}}}',
+      }],
+    },
+  };
+  vm.createContext(sandbox);
+  const out = vm.runInContext(script, sandbox);
+  assert.ok(out && typeof out === 'object', 'harus kembalikan objek');
+  assert.strictEqual(out.subscription.usage.percentUsed, 86);
+  const none = vm.runInContext(script, vm.createContext({
+    document: { querySelectorAll: () => [{ textContent: 'console.log("halo")' }] },
+  }));
+  assert.strictEqual(none, null);
+});
+
+// 41. Next.js App Router self.__next_f.push([1,"..."]) (escaped RSC) + __NEXT_DATA__
+test('scanEmbeddedQuotaScript + extractEmbeddedQuotaFromText baca self.__next_f (86%, topup 50M, reset 14 Des)', () => {
+  const rscInner = '5:["$","$L12",null,{"subscription":{"usage":{"percentUsed":86,"resetsAt":1797206400000,"quotaStatus":"OK"},"tier":{"name":"Free"},"usageRowValueLabel":"86% digunakan","topupBalance":50000000,"topupTotal":50000000}}]\n';
+  const scriptBody = `self.__next_f.push([1,${JSON.stringify(rscInner)}])`;
+  const extracted = extractEmbeddedQuotaFromText(scriptBody);
+  assert.ok(extracted, 'harus ekstrak objek dari __next_f.push');
+  const p = parseUsageJson(extracted);
+  assert.strictEqual(p.pct, 86);
+  assert.strictEqual(p.resetText, 'Reset 14 Des');
+  assert.strictEqual(p.additionalTokensText, 'Token tambahan 0% (sisa 50 M token)');
+
+  // Juga lewat scanEmbeddedQuotaScript di sandbox (inline <script> escaped)
+  const sb = {
+    document: { querySelectorAll: () => [{ textContent: scriptBody }] },
+  };
+  vm.createContext(sb);
+  const out = vm.runInContext(scanEmbeddedQuotaScript(), sb);
+  assert.ok(out, 'scanEmbeddedQuotaScript harus temukan objek dari __next_f.push');
+  const p2 = parseUsageJson(out);
+  assert.strictEqual(p2.pct, 86);
+  assert.strictEqual(p2.additionalTokensText, 'Token tambahan 0% (sisa 50 M token)');
+});
+
+// 42. Token tambahan TIDAK hilang saat kuota utama 100% / DEPLETED.
+test('token tambahan tetap tampil lengkap saat kuota utama 100% (DEPLETED)', () => {
+  const payload100 = {
+    subscription: {
+      usage: { percentUsed: 100, resetsAt: 1797206400000, quotaStatus: 'DEPLETED' },
+      topupBalance: 50000000,
+      topupTotal: 50000000,
+    },
+  };
+  const p = parseUsageJson(payload100);
+  assert.strictEqual(p.pct, 100);
+  assert.strictEqual(p.resetText, 'Reset 14 Des');
+  assert.strictEqual(p.additionalTokensText, 'Token tambahan 0% (sisa 50 M token)');
+  assert.strictEqual(p.extraUsedPercent, 0);
+
+  const mapped = mapSubscriptionUsage(payload100);
+  const viaDetail = subscriptionDetailToQuota(mapped);
+  assert.strictEqual(viaDetail.pct, 100);
+  assert.strictEqual(viaDetail.resetText, 'Reset 14 Des');
+  assert.strictEqual(viaDetail.additionalTokensText, 'Token tambahan 0% (sisa 50 M token)');
+
+  const text100 = [
+    'Penggunaan',
+    'Paket gratis',
+    '100% digunakan',
+    'Batas mingguan diatur ulang pada 14 Des',
+    'Token tambahan',
+    '0% digunakan (sisa 50 M token)',
+    'Bahasa',
+    'Indonesia 25%',
+  ].join('\n');
+  const pt = parseWebQuotaText(text100, 'muse');
+  assert.strictEqual(pt.pct, 100);
+  assert.strictEqual(pt.resetText, 'Reset 14 Des');
+  assert.strictEqual(pt.additionalTokensText, 'Token tambahan 0% (sisa 50 M token)');
+
+  const summary = getAccountQuotaSummary({
+    kind: 'web', provider: 'muse',
+    quota: { pct: 100, seenAt: NOW - 1000, resetText: 'Reset 14 Des', additionalTokensText: pt.additionalTokensText, extraUsedPercent: 0, topupBalance: 50000000, topupTotal: 50000000 },
+  }, NOW);
+  assert.strictEqual(summary.hero, '100%');
+  assert.strictEqual(summary.additionalTokensText, 'Token tambahan 0% (sisa 50 M token)');
+  assert.strictEqual(summary.extraUsedPercent, 0);
+});
+
+// 43. ldjx7 (Apache-2.0): discovery action ID dari bundle + POST fetchSubscriptionAction.
+test('fetchSubscriptionActionDirect: discover action ID dari bundle + POST pakai cookie', async () => {
+  const fakeActionId = '40a1b2c3d4e5f60718293a4b5c6d7e8f90123456ab';
+  const bundleJs = `var x=createServerReference("${fakeActionId}",callServer,void 0,findSourceMapURL,"fetchSubscriptionAction");`;
+  assert.strictEqual(extractActionIdFromBundle(bundleJs), fakeActionId);
+
+  const html = `<html><head><script src="/_next/static/chunks/app-settings.js"></script></head><body>ok</body></html>`;
+  const urls = extractNextScriptUrls(html, 'https://muse.ai');
+  assert.strictEqual(urls[0], 'https://muse.ai/_next/static/chunks/app-settings.js');
+
+  const rscResp = `0:{"a":"$@1"}\n1:{"subscription":{"usage":{"percentUsed":86,"resetsAt":1797206400000,"quotaStatus":"OK"},"topupBalance":50000000,"topupTotal":50000000}}\n`;
+  let sawCookie = '';
+  let sawAction = '';
+  const mockFetch = async (url, init = {}) => {
+    const hdrs = init.headers || {};
+    if (init.method === 'POST') {
+      sawCookie = hdrs.cookie || '';
+      sawAction = hdrs['next-action'] || '';
+      return { ok: true, status: 200, text: async () => rscResp };
+    }
+    if (String(url).endsWith('.js')) {
+      return { ok: true, status: 200, text: async () => bundleJs };
+    }
+    return { ok: true, status: 200, text: async () => html };
+  };
+  const r = await fetchSubscriptionActionDirect({
+    origin: 'https://muse.ai',
+    cookieHeader: 'session=abc123',
+    fetchFn: mockFetch,
+  });
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.actionId, fakeActionId);
+  assert.strictEqual(sawAction, fakeActionId);
+  assert.strictEqual(sawCookie, 'session=abc123');
+  assert.strictEqual(r.parsed.pct, 86);
+  assert.strictEqual(r.parsed.resetText, 'Reset 14 Des');
+  assert.strictEqual(r.parsed.additionalTokensText, 'Token tambahan 0% (sisa 50 M token)');
+});
+
+// 44. webRequest URL gate: cocokkan POST server-action & RSC ke URL halaman, tolak chat/main_frame.
+test('looksLikeUsageNetworkEvent: tangkap POST server action & RSC, tolak chat & main_frame', () => {
+  assert.strictEqual(looksLikeUsageNetworkEvent({ url: 'https://muse.ai/', method: 'POST', resourceType: 'fetch' }), true);
+  assert.strictEqual(looksLikeUsageNetworkEvent({ url: 'https://muse.ai/?_rsc=1ab2c', method: 'GET', resourceType: 'fetch' }), true);
+  assert.strictEqual(looksLikeUsageNetworkEvent({
+    url: 'https://muse.ai/chat/123', method: 'POST', resourceType: 'fetch',
+    responseHeaders: { 'content-type': ['text/x-component'] },
+  }), true);
+  assert.strictEqual(looksLikeUsageNetworkEvent({ url: 'https://muse.ai/api/chat', method: 'POST', resourceType: 'fetch' }), false);
+  assert.strictEqual(looksLikeUsageNetworkEvent({ url: 'https://muse.ai/api/completions', method: 'POST', resourceType: 'xhr' }), false);
+  assert.strictEqual(looksLikeUsageNetworkEvent({ url: 'https://muse.ai/', method: 'GET', resourceType: 'main_frame' }), false);
+});
+
+// 45. muse2api (MIT): potong teks dialog dari baris Usage sampai Language.
+test('sliceUsageDialogSection: potong panel Usage -> Language agar noise luar tidak ikut', () => {
+  const dialogText = [
+    'Settings',
+    'Profile 12% complete',
+    'Usage',
+    'Free plan',
+    '86% used',
+    'Weekly limit resets on 14 Des',
+    'Additional tokens',
+    '0% used (sisa 50 M token)',
+    'Language',
+    'Zoom 15% · Bahasa Indonesia',
+  ].join('\n');
+  const sliced = sliceUsageDialogSection(dialogText);
+  assert.ok(!sliced.includes('Profile 12%'), 'teks sebelum Usage harus terpotong');
+  assert.ok(!sliced.includes('Zoom 15%'), 'teks sesudah Language harus terpotong');
+  const p = parseWebQuotaText(dialogText, 'muse');
+  assert.strictEqual(p.pct, 86);
+  assert.strictEqual(p.resetText, 'Reset 14 Des');
+  assert.strictEqual(p.additionalTokensText, 'Token tambahan 0% (sisa 50 M token)');
+});
+
+// 46. quotaInterceptScript: langsung tangkap self.__next_f tertanam + topup 50M saat injeksi.
+test('quotaInterceptScript: tangkap self.__next_f tertanam (86%, topup 50M, reset 14 Des) saat injeksi', () => {
+  const store = new Map();
+  const rscChunk = '5:{"subscription":{"usage":{"percentUsed":86,"resetsAt":1797206400000,"quotaStatus":"OK"},"usageRowLabel":"Paket gratis","topupBalance":50000000,"topupTotal":50000000}}\n';
+  const sandbox = {
+    console, setTimeout, clearTimeout,
+    location: { protocol: 'https:', hostname: 'muse.ai' },
+    __next_f: [[1, rscChunk]],
+    document: { querySelectorAll: () => [] },
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    },
+    fetch: () => Promise.resolve({ clone: () => ({ text: () => Promise.resolve('') }) }),
+  };
+  sandbox.window = sandbox;
+  sandbox.window.top = sandbox.window;
+  vm.createContext(sandbox);
+  const r = vm.runInContext(quotaInterceptScript(), sandbox);
+  assert.strictEqual(r.ok, true);
+  assert.ok(sandbox.window.__haeQuotaDetail, 'detail harus langsung terisi dari __next_f');
+  assert.strictEqual(sandbox.window.__haeQuotaDetail.planUsedPercent, 86);
+  const q = subscriptionDetailToQuota(sandbox.window.__haeQuotaDetail);
+  assert.strictEqual(q.pct, 86);
+  assert.strictEqual(q.resetText, 'Reset 14 Des');
+  assert.strictEqual(q.additionalTokensText, 'Token tambahan 0% (sisa 50 M token)');
 });
 
 Promise.all(pending).then(() => {

@@ -13,6 +13,9 @@
       "package.json"
     ],
     "mac": {
+      "extendInfo": {
+        "NSAppSleepDisabled": true
+      },
       "icon": "build/icon.png",
       "target": [
         {
@@ -34,5 +37,5 @@
     "dist:mac": "electron-builder --mac --arm64",
     "start": "electron ."
   },
-  "version": "0.4.3"
+  "version": "0.4.6"
 }

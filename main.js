@@ -16,12 +16,13 @@
  */
 const {
   app, BrowserWindow, WebContentsView, ipcMain, session, shell, safeStorage, dialog, Notification,
+  powerSaveBlocker, powerMonitor,
 } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const crypto = require('crypto');
-const { pickReply, decideCompletion } = require('./reply-logic');
+const { pickReply, decideCompletion, baselineSignature } = require('./reply-logic');
 const {
   WEB_PROVIDERS,
   todayKey,
@@ -66,35 +67,65 @@ const {
   looksLikeUsagePage,
   looksLikeLoginPage,
   looksLikeUsageApiUrl,
+  looksLikeRscOrServerAction,
+  looksLikeUsageNetworkEvent,
   parseUsageJson,
   mapSubscriptionUsage,
   subscriptionDetailToQuota,
   quotaInterceptScript,
+  scanEmbeddedQuotaScript,
+  fetchSubscriptionActionDirect,
+  openUsageDialogAndScrapeScript,
+  shouldSkipHiddenView,
+  HIDDEN_VIEW_EMPTY_FAIL_LIMIT,
   shouldRefreshQuotaOnUsageActivity,
 } = require('./quota-logic');
-// v0.4.4-dev: status kerja + anti-tidur — pola muse-switcher (MIT) &
-// multi-agent-account-manager (ldjx7, Apache-2.0), ditulis ulang (status-logic.js).
+// v0.4.4–v0.4.6: status kerja + anti-stall + keep-alive — pola muse-switcher (MIT),
+// multi-agent-account-manager (ldjx7, Apache-2.0), & muse2api (MIT), ditulis ulang (status-logic.js).
 const {
   BOT_STATUS_PROBE_INTERVAL_MS,
   BLANK_VIEW_RELOAD_AFTER_MS,
+  SESSION_KEEPALIVE_INTERVAL_MS,
+  SESSION_KEEPALIVE_STAGGER_MS,
+  WAKE_RECOVERY_DELAY_MS,
+  DEAD_SLOT_PROBE_FAILS,
+  DEAD_SLOT_MIN_VIEW_AGE_MS,
+  RECOVER_BACKOFF_MS,
+  PROBE_WATCHDOG_INTERVAL_MS,
+  applyAntiThrottleSwitches,
+  pickDeadSlotRecovery,
+  pickConnectionRecovery,
+  shouldForceProbeRun,
   botStatusProbeScript,
+  slotKeepAliveInitScript,
+  slotAliveScript,
+  slotViewPlacement,
+  isDeadSlotUrl,
+  shouldAutoReloadDeadSlot,
   rafWatchdogScript,
   resumeReflowScript,
+  wakeAndSettleScript,
+  museSessionKeepAliveScript,
+  shouldRunSessionKeepAlive,
   normalizeBotState,
   shouldNotifyWorkingDone,
   shouldReloadBlankView,
-  normalizeMaxWarmViews,
-  normalizeIdleReclaimMins,
-  evictWarmPoolOrder,
 } = require('./status-logic');
+
+// v0.4.6 auto online: pasang flag anti-throttle Chromium SEBELUM app.whenReady()
+// agar Native Window Occlusion macOS & IntensiveWakeUpThrottling tidak pernah
+// membekukan timer/WebSocket slot saat HaeMuse di background.
+applyAntiThrottleSwitches(app);
 
 const {
   THEME_IDS,
   AMBIENT_IDS,
   EDGE_IDS,
+  MAX_SAVED_WALLPAPERS,
   normalizeThemeSettings,
   normalizeStudioOverride,
   normalizeWallpaper,
+  detectWallpaperKindFromBuffer,
   getThemeBgColor,
 } = require('./renderer/theme-logic');
 
@@ -119,6 +150,15 @@ let quotaLiveTimer = null;
 
 /** @type {Map<string, Electron.WebContentsView>} */
 const views = new Map();
+// v0.4.6: umur view (sejak createView) + hitung gagal probe 5 detik
+// berturut-turut — dipakai deteksi slot mati (auto-reload, lihat
+// probeAllBotStatus + ensureView). Dihapus saat view di-unload.
+const viewCreatedAt = new Map(); // accountId -> timestamp view dibuat
+const probeFailCount = new Map(); // accountId -> gagal probe berturut-turut
+const lastDeadReloadAt = new Map(); // accountId -> timestamp reload otomatis terakhir (backoff)
+const lastSessionKeepAliveAt = new Map(); // accountId -> timestamp keep-alive /api/session + vm/wake terakhir
+const slotDisconnectedSince = new Map(); // accountId -> sejak kapan WS mati / UI offline terdeteksi
+const slotNudgedForOutage = new Set(); // accountId -> sudah dikirim wake nudge lunak untuk gangguan saat ini
 /*
  * Slot yang sedang ditunggu balasannya (Chat Utama). Slot ini TIDAK boleh
  * di-setVisible(false): halaman tersembunyi bisa berhenti render sehingga
@@ -129,12 +169,24 @@ const renderingIds = new Set();
 const slotReady = new Map();
 const slotSending = new Set();
 const cuSending = new Set(); // akun yang sedang bekerja lewat Chat Utama (API + Web)
-// v0.4.4-dev warm pool (muse-switcher MAX_WARM_VIEWS + ldjx7 evict LRU):
-// view akun yang sudah dibuka DISIMPAN, bukan dihancurkan — terakhir
-// dipakai dicatat untuk evict LRU saat pool penuh.
-const warmPoolLastUsed = new Map(); // accountId -> timestamp terakhir dipakai
 let probeTimer = null;      // probe status kerja 5 detik (muse-switcher)
-let idleReclaimTimer = null; // tidur-kan view idle kalau autoResleep ON
+let probeWatchdogTimer = null; // watchdog probe 30 detik (v0.4.6 auto online)
+let sessionKeepAliveTimer = null; // keep-alive sesi & VM cloud muse.ai tiap 10 menit (muse2api MIT)
+let wakeRecoveryTimer = null; // debounce pemulihan slot setelah OS resume / unlock-screen
+let lastProbeAt = 0;        // kapan probeAllBotStatus terakhir mulai jalan
+let probeRunning = false;
+let probeRunningSince = 0;
+// v0.4.6 auto online (laporan Hafiz 13 Des 11:31 WIB — semua akun ke-OFF
+// sendiri kalau lama tidak dipakai, apalagi saat app di background):
+//  - appNapBlockerId: powerSaveBlocker 'prevent-app-suspension' — TANPA ini
+//    macOS App Nap men-suspend timer main-process saat app di background,
+//    jadi probe 5 detik / automasi / kuota ikut mati. View off-screen +
+//    setBackgroundThrottling(false) saja TIDAK cukup (itu sisi renderer).
+//  - crashedSlotIds: slot yang renderer-nya mati ('render-process-gone') —
+//    probe membuat ulang view-nya, bukan sekadar reload (lihat
+//    pickDeadSlotRecovery di status-logic.js).
+let appNapBlockerId = null;
+const crashedSlotIds = new Set();
 
 // Kontrol Stop per slot Chat Utama & per chat 1-on-1 Akun API
 const activeCuSlots = new Map();   // slotId -> { kind, abortController?, cancelled: boolean }
@@ -225,6 +277,9 @@ function enrichAccountV4(a) {
     // catatan jujur "kuota tidak terbaca..." justru harus bertahan.
     if (typeof a.quota.quotaNote === 'string') acc.quota.quotaNote = a.quota.quotaNote;
     if (typeof a.quota.additionalTokensText === 'string') acc.quota.additionalTokensText = a.quota.additionalTokensText;
+    if (typeof a.quota.extraUsedPercent === 'number') acc.quota.extraUsedPercent = a.quota.extraUsedPercent;
+    if (typeof a.quota.topupBalance === 'number') acc.quota.topupBalance = a.quota.topupBalance;
+    if (typeof a.quota.topupTotal === 'number') acc.quota.topupTotal = a.quota.topupTotal;
   }
   // Diagnosa scrape terakhir (lihat quotaDiag) — dipertahankan apa adanya.
   if (a && a.quotaDiag && typeof a.quotaDiag === 'object') {
@@ -238,15 +293,20 @@ function normalizeStore() {
   store.accounts = store.accounts.map((a) => enrichAccountV4(a));
   if (!store.settings || typeof store.settings !== 'object') store.settings = {};
   const s = Object.assign(store.settings, normalizeThemeSettings(store.settings));
+  // Auto-repair wallpaper lama yang salah deteksi (misal video bernama .jpeg tersimpan sebagai image)
+  const wpRepaired = repairStoredWallpapers(s);
+  if (wpRepaired) {
+    Object.assign(store.settings, normalizeThemeSettings(store.settings));
+  }
   if (s.language !== 'en') s.language = 'id';
   if (!POLL_SPEEDS[s.pollSpeed]) s.pollSpeed = 'cepat';
-  // v0.4.4-dev (adopsi warm pool muse-switcher/ldjx7): slot TIDAK lagi
-  // dihancurkan habis kirim — default autoResleep jadi false. Yang sudah
-  // eksplisit true tetap true, tapi artinya berubah: tidur hanya setelah
-  // idle lama (idleReclaimMins), bukan langsung habis kirim.
-  if (typeof s.autoResleep !== 'boolean') s.autoResleep = false;
-  s.maxWarmViews = normalizeMaxWarmViews(s.maxWarmViews);
-  s.idleReclaimMins = normalizeIdleReclaimMins(s.idleReclaimMins);
+  // Fitur auto-tidur slot sudah dihapus total: sekali slot dibangunkan,
+  // slot tidak pernah tidur otomatis lagi (hanya lewat tombol Tidurkan
+  // manual atau saat aplikasi ditutup). Bersihkan sisa setting lama.
+  delete s.autoResleep;
+  delete s.maxWarmViews;
+  delete s.idleReclaimMins;
+  delete s.warmPoolMigrated;
   if (typeof s.chatPrefix !== 'boolean') s.chatPrefix = true;
   if (typeof s.pixelCompanion !== 'boolean') s.pixelCompanion = true;
   if (typeof s.followModelAccent !== 'boolean') s.followModelAccent = true;
@@ -277,13 +337,16 @@ function normalizeStore() {
   for (const a of store.accounts) {
     if (a && a.botState === 'working') a.botState = 'idle';
   }
+  return wpRepaired;
 }
 
 function loadStore() {
   loadSecretsFile();
   const p = storePath();
+  let hadFile = false;
   try {
     if (fs.existsSync(p)) {
+      hadFile = true;
       store = JSON.parse(fs.readFileSync(p, 'utf8'));
     } else {
       store = { accounts: [], settings: {}, apiChats: {} };
@@ -292,7 +355,10 @@ function loadStore() {
     console.error('[store] gagal membaca hae-store.json, pakai default:', err.message);
     store = { accounts: [], settings: {}, apiChats: {} };
   }
-  normalizeStore();
+  const repaired = normalizeStore();
+  if (repaired && hadFile) {
+    try { saveStore(); } catch (_) {}
+  }
 }
 
 function saveStore() {
@@ -357,75 +423,30 @@ function layoutViews() {
   const activeIsWeb = !!(activeAcc && activeAcc.kind === 'web');
   for (const [id, view] of views) {
     const shown = activeIsWeb && id === activeId && !overlayOpen && !chatUtamaOpen && !dashboardOpen;
-    // v0.4.4-dev: view yang sedang BEKERJA tetap render di luar layar
-    // (pola muse-switcher: jangan setVisible(false) saat working — WebKit
-    // me-throttle timer React/DOM). Sebelumnya hanya renderingIds.
-    const acc = findAccount(id);
-    const working = acc && acc.botState === 'working';
-    if (shown) {
-      view.setBounds(bounds);
-      view.setVisible(true);
-    } else if (renderingIds.has(id) || working) {
-      // Tetap render di luar layar (lihat catatan renderingIds).
-      view.setBounds({ ...bounds, x: -10000 });
-      view.setVisible(true);
-    } else {
-      view.setBounds(bounds);
-      view.setVisible(false);
-    }
+    // v0.4.6 (aturan no-auto-sleep Hafiz 13 Des 07:59 WIB): SEMUA view slot
+    // web SELALU visible — yang tidak aktif digeser ke luar layar tapi tetap
+    // render (slotViewPlacement, status-logic.js). Sebelumnya view idle
+    // di-setVisible(false): halaman tersembunyi berhenti di-composite dan
+    // (menurut muse-switcher/ldjx7, di macOS) WebKit me-throttle timer
+    // React/DOM view yang hidden/occluded — itulah kenapa Axiom "mati"
+    // kalau lama tidak dibuka, padahal view-nya tidak pernah di-unload
+    // (bukti live 13 Des 11:07 WIB). Catatan jujur dari tes VM: di Linux,
+    // setBackgroundThrottling(false) MENUTUPI efek hidden (visibilityState
+    // tetap 'visible'), jadi VM tidak bisa membuktikan efek macOS-nya secara
+    // langsung — tapi pola "background view tidak boleh hidden" adalah pola
+    // yang sama dipakai muse-switcher/ldjx7, dan sebagai backstop, probe 5
+    // detik + ensureView sekarang auto-reload slot yang terdeteksi mati
+    // (lihat probeAllBotStatus + ensureView). setBackgroundThrottling(false)
+    // + rAF watchdog saja tidak cukup karena halaman sendiri yang pause saat
+    // hidden/occluded.
+    const place = slotViewPlacement(shown, bounds);
+    view.setBounds(place.bounds);
+    view.setVisible(place.visible);
   }
 }
 
 function applyVisibility() {
   layoutViews();
-}
-
-// ---------- Warm pool (v0.4.4-dev) ----------
-// Sebelumnya maybeResleep() MENGHANCURKAN view habis tiap kirim (dan
-// autoResleep default true) — akun "ditinggal bentar langsung nonaktif".
-// Sekarang view disimpan di pool (maks maxWarmViews, default 4); evict
-// hanya LRU saat pool penuh, tidak pernah akun aktif / sedang bekerja.
-function touchWarm(id) {
-  if (id) warmPoolLastUsed.set(id, Date.now());
-}
-
-function evictWarmPoolIfNeeded() {
-  const workingIds = [];
-  for (const a of store.accounts) {
-    if (a && a.kind === 'web' && a.botState === 'working') workingIds.push(a.id);
-  }
-  const victims = evictWarmPoolOrder({
-    ids: [...views.keys()],
-    maxWarm: store.settings.maxWarmViews,
-    activeId,
-    workingIds,
-    lastUsed: warmPoolLastUsed,
-  });
-  for (const id of victims) unloadView(id);
-}
-
-// Tidur-kan view yang sudah lama diam — HANYA kalau autoResleep ON dan
-// idleReclaimMins > 0, dan TIDAK PERNAH saat akun aktif / sedang bekerja /
-// ada job Chat Utama. Dipanggil timer 60 detik, bukan habis kirim.
-function reclaimIdleViews(now = Date.now()) {
-  if (!store.settings.autoResleep) return [];
-  const mins = normalizeIdleReclaimMins(store.settings.idleReclaimMins);
-  if (!mins) return [];
-  const reclaimed = [];
-  for (const [id, view] of [...views]) {
-    if (!view || view.isDestroyed()) continue;
-    if (id === activeId) continue;
-    const acc = findAccount(id);
-    if (!acc || acc.kind !== 'web') continue;
-    if (acc.botState === 'working' || slotSending.has(id) || cuSending.has(id)) continue;
-    const last = warmPoolLastUsed.get(id) || 0;
-    if (now - last >= mins * 60 * 1000) {
-      unloadView(id);
-      reclaimed.push(id);
-    }
-  }
-  if (reclaimed.length) applyVisibility();
-  return reclaimed;
 }
 
 async function createView(account) {
@@ -451,29 +472,88 @@ async function createView(account) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // v0.4.6 auto online (pola ldjx7 BackgroundThrottlingPolicy::Disabled):
+      // matikan background throttling sejak frame pertama sebelum halaman load.
+      backgroundThrottling: false,
     },
   });
   view.setBackgroundColor(themeBg());
-  // Jangan throttle renderer slot latar
+  // Jangan throttle renderer slot latar (tetap dipanggil untuk keamanan ganda)
   try { view.webContents.setBackgroundThrottling(false); } catch (_) {}
+  // v0.4.6 auto online: renderer crash HARUS ketahuan — sebelumnya tidak ada
+  // listener 'render-process-gone' sama sekali, jadi view crash cuma ketahuan
+  // lewat probe gagal 3x lalu di-reload (tidak bisa diandalkan di atas
+  // WebContents yang crash). Listener ini hanya menandai; yang membuat ulang
+  // view adalah probe (pickDeadSlotRecovery) supaya kiriman yang sedang jalan
+  // tidak diganggu dan ada backoff 60 detik.
+  crashedSlotIds.delete(account.id);
+  view.webContents.on('render-process-gone', (_e, details) => {
+    if (views.get(account.id) !== view) return;
+    console.error(`[slot-crash] ${account.id} render-process-gone: ${(details && details.reason) || '?'}`);
+    crashedSlotIds.add(account.id);
+  });
+  // v0.4.6 auto online (pola muse-switcher handleNavigationError): bila load
+  // main-frame gagal (jaringan putus sesaat / proxy hiccup), jangan biarkan
+  // slot terdampar di chrome-error:// — coba muat ulang otomatis setelah jeda
+  // singkat (hormati backoff 60 detik & jangan ganggu kiriman aktif).
+  view.webContents.on('did-fail-load', (_e, errorCode, errorDesc, validatedURL, isMainFrame) => {
+    if (views.get(account.id) !== view) return;
+    if (isMainFrame === false || errorCode === -3) return; // abaikan subframe & ERR_ABORTED
+    slotReady.set(account.id, false);
+    console.warn(`[slot-load-fail] ${account.id} (${errorCode} ${errorDesc || ''}) url=${validatedURL || ''}`);
+    const now = Date.now();
+    const lastRec = lastDeadReloadAt.get(account.id) || 0;
+    if (now - lastRec < RECOVER_BACKOFF_MS) return;
+    setTimeout(() => {
+      if (views.get(account.id) !== view) return;
+      if (view.webContents.isDestroyed() || view.webContents.isCrashed()) return;
+      if (slotSending.has(account.id) || cuSending.has(account.id)) return;
+      const curUrl = (() => { try { return view.webContents.getURL() || ''; } catch (_) { return ''; } })();
+      if (slotReady.get(account.id) && !isDeadSlotUrl(curUrl)) return;
+      lastDeadReloadAt.set(account.id, Date.now());
+      try {
+        if (isDeadSlotUrl(curUrl)) {
+          const fallbackUrl = isSafeRestoreUrl(account.hibernation && account.hibernation.lastUrl, account.provider)
+            ? account.hibernation.lastUrl
+            : providerHomeUrl(account);
+          view.webContents.loadURL(fallbackUrl);
+        } else {
+          view.webContents.reload();
+        }
+        console.log(`[slot-load-fail] ${account.id} dimuat ulang otomatis`);
+      } catch (_) {}
+    }, 3000);
+  });
   slotReady.set(account.id, false);
   view.webContents.on('did-start-loading', () => slotReady.set(account.id, false));
+  // v0.4.4 + v0.4.6: pasang keep-alive visibility/WebSocket guard, rAF watchdog,
+  // dan wrapper fetch/XHR SEDINI MUNGKIN (dom-ready, bukan menunggu 8 detik!)
+  // supaya SPA muse.ai tidak pernah melihat state hidden atau terlewat kuota awal.
+  view.webContents.on('dom-ready', () => {
+    if (views.get(account.id) === view) {
+      runInPage(view, slotKeepAliveInitScript(), 3000).catch(() => {});
+      runInPage(view, rafWatchdogScript(), 3000).catch(() => {});
+      injectAndScanSlotQuota(account, view).catch(() => {});
+    }
+  });
   view.webContents.on('did-finish-load', async () => {
+    if (views.get(account.id) === view) {
+      slotDisconnectedSince.delete(account.id);
+      slotNudgedForOutage.delete(account.id);
+      runInPage(view, slotKeepAliveInitScript(), 3000).catch(() => {});
+      runInPage(view, rafWatchdogScript(), 3000).catch(() => {});
+      await injectAndScanSlotQuota(account, view).catch(() => {});
+    }
     const r = await runInPage(view, waitComposerScript(8000), 9000).catch(() => null);
     if (views.get(account.id) === view) {
-      // v0.4.4-dev (muse-switcher): rAF watchdog anti-stall + wrapper
-      // fetch/XHR penangkap subscription.usage — idempotent, best-effort
-      // (jalur webRequest.onCompleted v0.4.3 tetap jadi backstop).
-      runInPage(view, rafWatchdogScript(), 3000).catch(() => {});
-      runInPage(view, quotaInterceptScript(), 3000).catch(() => {});
-      touchWarm(account.id);
+      // Scan ulang sekali setelah SPA settle bila kuota masih belum masuk.
+      if (account.provider !== 'gemini' && !(account.quota && typeof account.quota.pct === 'number')) {
+        await injectAndScanSlotQuota(account, view).catch(() => {});
+      }
       slotReady.set(account.id, !!(r && r.ok));
       await refreshWebMeta(account, view).catch(() => {});
-      // v0.4.3: dulu jalur hidden-view Usage HANYA jalan kalau Hafiz klik
-      // "Segarkan" manual di dashboard — alur normal (buka app -> sidebar)
-      // tidak pernah memicunya, jadi kuota selamanya "tidak terbaca".
-      // Sekarang: tiap slot selesai load dan kuota masih null, coba baca
-      // halaman Usage otomatis (di-throttle + anti-duplikat di dalamnya).
+      // Kalau intercept + scan dokumen belum memberi angka, jalankan pipeline
+      // kuota (POST server action -> dialog-klik -> hidden view terakhir).
       if (account.provider !== 'gemini' && !(account.quota && typeof account.quota.pct === 'number')) {
         maybeRefreshWebQuotaViaUsagePage(account).catch(() => {});
       }
@@ -482,7 +562,8 @@ async function createView(account) {
   });
   win.contentView.addChildView(view);
   views.set(account.id, view);
-  touchWarm(account.id);
+  viewCreatedAt.set(account.id, Date.now());
+  probeFailCount.set(account.id, 0);
   layoutViews();
   applyVisibility();
 
@@ -593,7 +674,13 @@ function pushState() {
 function unloadView(id, markHibernated = true) {
   const view = views.get(id);
   slotReady.delete(id);
-  warmPoolLastUsed.delete(id);
+  viewCreatedAt.delete(id);
+  probeFailCount.delete(id);
+  lastDeadReloadAt.delete(id);
+  lastSessionKeepAliveAt.delete(id);
+  slotDisconnectedSince.delete(id);
+  slotNudgedForOutage.delete(id);
+  crashedSlotIds.delete(id);
   if (!view) return;
   const acc = findAccount(id);
   if (acc && acc.kind === 'web') {
@@ -612,28 +699,81 @@ function unloadView(id, markHibernated = true) {
   try { view.webContents.close(); } catch (_) {}
 }
 
+/** Buat ulang TOTAL view slot yang mati (crash) — BUKAN reload.
+ * reload() di atas WebContents yang crash tidak bisa diandalkan, dan view
+ * baru memasang ulang quota interceptor + rAF watchdog + listener crash.
+ * markHibernated=false: ini pemulihan otomatis, BUKAN tidur — akun TIDAK
+ * boleh ditandai hibernated (aturan no-auto-sleep Hafiz 13 Des 07:59 WIB).
+ * Dipakai probeAllBotStatus; ensureView punya jalurnya sendiri. */
+async function recreateDeadSlot(account) {
+  if (!account || account.kind !== 'web') return null;
+  unloadView(account.id, false);
+  const view = await createView(account);
+  lastDeadReloadAt.set(account.id, Date.now());
+  return view;
+}
+
 /** Ensure a slot view exists and its page finished loading (Web only). */
 async function ensureView(account) {
   if (!account || account.kind !== 'web') return { view: null, wasLoaded: false, loaded: false };
   let view = views.get(account.id);
   if (view && view.webContents.isCrashed()) {
-    unloadView(account.id);
+    unloadView(account.id, false);
     view = null;
   }
   const wasLoaded = !!view;
   if (!view) view = await createView(account);
+  // v0.4.6: view yang sudah ada BELUM tentu hidup — waitForLoad langsung
+  // lolos kalau load event sudah lewat sejak lama, padahal halaman bisa
+  // stall/blank (Axiom mati kalau lama tidak dibuka, bukti 13 Des 11:07 WIB).
+  // Cek hidup dulu; kalau mati, reload + tunggu load ulang supaya broadcast /
+  // Chat Utama mengirim ke slot yang hidup, tanpa klik manual.
+  if (wasLoaded && view) {
+    const viewAgeMs = Date.now() - (viewCreatedAt.get(account.id) || Date.now());
+    let alive = null;
+    try {
+      alive = await runInPage(view, slotAliveScript(), 3000);
+    } catch (_) { alive = null; }
+    const aliveUrl = (alive && typeof alive.url === 'string') ? alive.url : '';
+    const dead = !alive || alive.ok === false || !alive.alive ||
+      shouldAutoReloadDeadSlot({
+        failCount: 0,
+        bodyLen: typeof alive.bodyLen === 'number' ? alive.bodyLen : -1,
+        viewAgeMs,
+        url: aliveUrl,
+      });
+    if (dead) {
+      let started = false;
+      const startP = new Promise((resolve) => {
+        const t = setTimeout(() => resolve(), 250);
+        const onStart = () => { started = true; clearTimeout(t); resolve(); };
+        try {
+          view.webContents.once('did-start-loading', onStart);
+          view.webContents.once('did-finish-load', onStart);
+        } catch (_) { clearTimeout(t); resolve(); }
+      });
+      slotReady.set(account.id, false);
+      probeFailCount.set(account.id, 0);
+      slotDisconnectedSince.delete(account.id);
+      slotNudgedForOutage.delete(account.id);
+      lastDeadReloadAt.set(account.id, Date.now());
+      try {
+        if (isDeadSlotUrl(aliveUrl)) {
+          const restoreUrl = isSafeRestoreUrl(account.hibernation && account.hibernation.lastUrl, account.provider)
+            ? account.hibernation.lastUrl
+            : providerHomeUrl(account);
+          view.webContents.loadURL(restoreUrl);
+        } else {
+          view.webContents.reload();
+        }
+      } catch (_) {}
+      await startP;
+      const loaded = await waitForLoad(view.webContents);
+      return { view, wasLoaded, loaded: loaded || started };
+    }
+  }
   const loaded = await waitForLoad(view.webContents);
   return { view, wasLoaded, loaded };
-}
-
-function maybeResleep(account, wasLoaded) {
-  // v0.4.4-dev: TIDAK LAGI menghancurkan view habis kirim. View masuk warm
-  // pool (evict LRU kalau penuh); tidur karena idle ditangani timer
-  // reclaimIdleViews() — hanya kalau autoResleep ON. `wasLoaded` dipertahankan
-  // di signature supaya semua call-site lama tetap jalan tanpa diubah.
-  if (!account || account.kind !== 'web') return;
-  touchWarm(account.id);
-  evictWarmPoolIfNeeded();
 }
 
 // ---------- in-page scripts ----------
@@ -746,15 +886,9 @@ async function refreshWebMeta(account, view) {
     if (meta.bodySnippet) {
       const parsed = parseWebQuotaText(meta.bodySnippet, account.provider);
       if (typeof parsed.pct === 'number') {
-        if (account.quota.pct !== parsed.pct || account.quota.resetText !== parsed.resetText) changed = true;
-        account.quota.pct = parsed.pct;
-        account.quota.seenAt = Date.now();
-        account.quota.quotaNote = '';
-        if (typeof parsed.fiveHourPct === 'number') account.quota.fiveHourPct = parsed.fiveHourPct;
-        if (typeof parsed.weeklyPct === 'number') account.quota.weeklyPct = parsed.weeklyPct;
-        if (parsed.resetText) account.quota.resetText = parsed.resetText;
-        if (parsed.fiveHourReset) account.quota.fiveHourReset = parsed.fiveHourReset;
-        if (parsed.weeklyReset) account.quota.weeklyReset = parsed.weeklyReset;
+        const beforeSig = quotaSignature(account.quota);
+        applyWebQuota(account, parsed);
+        if (quotaSignature(account.quota) !== beforeSig) changed = true;
       } else {
         // Jujur kenapa '?' — jangan diam saja (bug v0.4.0: refresh berkali-kali
         // tetap tidak terdeteksi tanpa penjelasan apa pun).
@@ -1359,7 +1493,6 @@ async function sendToAccount(account, message, opts = {}) {
     slotSending.delete(account.id);
     if (!wasRendering) renderingIds.delete(account.id);
     applyVisibility();
-    if (!opts.keepAwake && store.settings.autoResleep) maybeResleep(account, wasLoaded);
     pushState();
     return { id: account.id, wasLoaded, ...r };
   };
@@ -1805,23 +1938,53 @@ async function runChatUtamaSlot(turn, slot, historyBeforeTurn, sender) {
     if (loaded && view) {
       await runInPage(view, waitComposerScript(15000), 17000);
       await runInPage(view, installReplyObserverScript(), 3000);
-      // Baseline KOSONG itu berbahaya (bug 3, 12 Des 23:12 WIB): polling
-      // dengan baseline kosong membuat pickReply buta — gema lama dikira
-      // gema baru dan dump riwayat keambil jadi "balasan". SPA yang baru
-      // cold-load sering mengembalikan 0 blok di snapshot pertama, jadi
-      // retry sampai ada blok (maks 4x). Kalau thread memang baru/kosong,
-      // baseline [] itu benar dan pickReply tetap aman (menunggu gema
-      // baru yang teksnya cocok sebelum mengembalikan apa pun).
+      // Baseline KOSONG atau SEPARUH itu berbahaya (bug 3, 12 Des 23:12 WIB
+      // + bug 13 Des 07:49 WIB): polling dengan baseline kosong membuat
+      // pickReply buta — gema lama dikira gema baru dan dump riwayat
+      // keambil jadi "balasan". Varian 07:49: slot Axiom yang baru
+      // dibangunkan dari tidur cold-load SPA — snapshot PERTAMA yang
+      // tidak kosong itu SEPARUH riwayat (baru render sebagian), lalu
+      // sisa riwayat lama mengalir masuk dan terlihat "baru" dibanding
+      // baseline separuh itu. Jadi baseline harus STABIL, bukan sekadar
+      // tidak kosong: dua snapshot berurutan harus identik (jumlah blok
+      // + ekor + blok pertama/terakhir sama) sebelum diterima. Kalau
+      // thread memang baru/kosong, baseline [] itu benar dan pickReply
+      // tetap aman (menunggu gema baru yang teksnya cocok sebelum
+      // mengembalikan apa pun).
+      const baselineSig = baselineSignature;
       let snap = null;
-      for (let attempt = 0; attempt < 4; attempt++) {
+      let prevSig = null;
+      let baselineStable = false;
+      // Cold load (view baru dibuat) butuh waktu lebih lama buat settle.
+      const maxAttempts = wasLoaded ? 6 : 8;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
         snap = await runInPage(view, replySnapshotScript(), 5000);
-        if (snap && Array.isArray(snap.blocks) && snap.blocks.length > 0) break;
-        if (attempt < 3) await sleep(800);
+        if (snap && Array.isArray(snap.blocks) && snap.blocks.length > 0) {
+          const sig = baselineSig(snap);
+          // Bug live 13 Des 10:30 WIB: dua snapshot identik BELUM cukup —
+          // saat cold load, render bisa JEDA sejenak (view tersembunyi /
+          // React batching) lalu riwayat lama mengalir masuk lagi sesudah
+          // baseline diterima. Jadi baseline baru diterima kalau DOM juga
+          // sudah TENANG (tidak ada mutasi ≥1,2 detik menurut observer
+          // yang dipasang sebelum loop). mutAt 0 = observer belum melihat
+          // mutasi apa pun (tenang).
+          const quiet = !snap.mutAt || (Date.now() - snap.mutAt >= 1200);
+          if (sig === prevSig && quiet) { baselineStable = true; break; } // dua snapshot berurutan identik + tenang
+          prevSig = sig;
+        } else {
+          prevSig = null;
+        }
+        if (attempt < maxAttempts - 1) await sleep(800);
       }
       if (snap && Array.isArray(snap.blocks)) baseline = snap;
       if (baseline && Array.isArray(baseline.blocks) && baseline.blocks.length === 0) {
         console.error('[chat-utama] baseline kosong — snapshot tidak menemukan blok chat:',
           JSON.stringify((baseline && baseline.diag) || {}));
+      } else if (!baselineStable) {
+        // Tidak sempat stabil dalam batas percobaan — pakai snapshot
+        // terakhir apa adanya, tapi catat supaya jejaknya kelihatan.
+        console.error('[chat-utama] baseline tidak stabil setelah', maxAttempts,
+          'percobaan (cold-load:', !wasLoaded, ') — dipakai snapshot terakhir.');
       }
     }
     if (ctl.cancelled) {
@@ -1831,7 +1994,7 @@ async function runChatUtamaSlot(turn, slot, historyBeforeTurn, sender) {
 
     slot.stage = 'typing';
     emitSlotUpdate(sender, turn.id, slot);
-    const r = await sendToAccount(account, builtWeb.prompt, { keepAwake: true });
+    const r = await sendToAccount(account, builtWeb.prompt);
     if (ctl.cancelled) {
       slot.status = 'stopped';
       return;
@@ -1868,9 +2031,10 @@ async function runChatUtamaSlot(turn, slot, historyBeforeTurn, sender) {
       store.monitor = recordActivity(store.monitor, 'message', { accountId: account.id });
       if (view) await refreshWebMeta(account, view).catch(() => {});
       // v0.4.3 realtime: balasan web memakai kuota — segarkan angka kuota
-      // (throttle 60 dtk di dalamnya) supaya dashboard/monitor ikut berubah
-      // tanpa refresh manual. Fire-and-forget: jangan tahan slot selesai.
-      maybeRefreshWebQuotaViaUsagePage(account).catch(() => {});
+      // (fresh: baca ulang dari server, bukan cache intercept; throttle
+      // 60 dtk di dalamnya) supaya dashboard/monitor ikut berubah tanpa
+      // refresh manual. Fire-and-forget: jangan tahan slot selesai.
+      maybeRefreshWebQuotaViaUsagePage(account, { fresh: true }).catch(() => {});
     } else {
       slot.status = 'error';
       const diagTxt = replyDiag
@@ -1892,7 +2056,6 @@ async function runChatUtamaSlot(turn, slot, historyBeforeTurn, sender) {
     cuSending.delete(account.id);
     renderingIds.delete(account.id);
     applyVisibility();
-    if (store.settings.autoResleep) maybeResleep(account, wasLoaded);
     emitSlotUpdate(sender, turn.id, slot);
     saveStore();
     pushState();
@@ -2050,10 +2213,27 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // v0.4.6 auto online: renderer jendela utama ikut tidak di-throttle
+      // saat app di background (dashboard realtime + pemicu refresh kuota
+      // dari UI tetap jalan; probe slot sendiri jalan di main-process).
+      backgroundThrottling: false,
     },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.on('resize', layoutViews);
+  // v0.4.6 auto online: saat jendela dipulihkan dari minimize / disembunyikan,
+  // pastikan App Nap blocker aktif, layout slot rapi, dan beri nudge bangun
+  // lunak ke slot aktif supaya WebSocket/composer langsung segar.
+  const onWinVisible = () => {
+    ensureAppNapBlocker();
+    layoutViews();
+    const cur = findAccount(activeId);
+    if (cur && cur.kind === 'web' && views.has(cur.id)) {
+      nudgeAwakeSlot(cur, { wakeVm: false }).catch(() => {});
+    }
+  };
+  win.on('restore', onWinVisible);
+  win.on('show', onWinVisible);
   win.on('closed', () => { win = null; });
 }
 
@@ -2095,6 +2275,18 @@ ipcMain.handle('settings:set', (_e, patch = {}) => {
   } else if (patch.wallpaper && typeof patch.wallpaper === 'object') {
     s.wallpaper = normalizeWallpaper(patch.wallpaper);
   }
+  if (Array.isArray(patch.wallpapers)) {
+    s.wallpapers = patch.wallpapers.map((w) => normalizeWallpaper(w)).filter(Boolean);
+  }
+  if (patch.wallpaperByTheme && typeof patch.wallpaperByTheme === 'object') {
+    const next = { ...(s.wallpaperByTheme || {}) };
+    for (const [tid, wid] of Object.entries(patch.wallpaperByTheme)) {
+      if (!THEME_IDS.includes(tid)) continue;
+      if (wid === null || wid === undefined || wid === '') delete next[tid];
+      else next[tid] = wid;
+    }
+    s.wallpaperByTheme = next;
+  }
   if (patch.logoOffset && typeof patch.logoOffset === 'object') {
     // Posisi geser logo provider di bar prompt (px, -160..160 per slot).
     const next = { ...(s.logoOffset || {}) };
@@ -2108,9 +2300,6 @@ ipcMain.handle('settings:set', (_e, patch = {}) => {
   }
   if (patch.language === 'id' || patch.language === 'en') s.language = patch.language;
   if (POLL_SPEEDS[patch.pollSpeed]) s.pollSpeed = patch.pollSpeed;
-  if (typeof patch.autoResleep === 'boolean') s.autoResleep = patch.autoResleep;
-  if (patch.maxWarmViews !== undefined) s.maxWarmViews = normalizeMaxWarmViews(patch.maxWarmViews);
-  if (patch.idleReclaimMins !== undefined) s.idleReclaimMins = normalizeIdleReclaimMins(patch.idleReclaimMins);
   if (typeof patch.chatPrefix === 'boolean') s.chatPrefix = patch.chatPrefix;
   if (typeof patch.pixelCompanion === 'boolean') s.pixelCompanion = patch.pixelCompanion;
   if (typeof patch.followModelAccent === 'boolean') s.followModelAccent = patch.followModelAccent;
@@ -2139,70 +2328,377 @@ function wallpaperDir() {
   return path.join(app.getPath('userData'), 'wallpapers');
 }
 
-function removeSavedWallpapers() {
-  const dir = wallpaperDir();
-  if (!fs.existsSync(dir)) return;
+function isInsideWallpaperDir(filePath) {
+  if (!filePath || typeof filePath !== 'string') return false;
   try {
-    for (const f of fs.readdirSync(dir)) {
-      if (f.startsWith('custom-wallpaper')) {
-        try { fs.unlinkSync(path.join(dir, f)); } catch (_) {}
+    const dir = path.resolve(wallpaperDir());
+    const target = path.resolve(filePath);
+    return target.startsWith(dir + path.sep);
+  } catch (_) {
+    return false;
+  }
+}
+
+function sniffWallpaperFile(filePath) {
+  try {
+    const fd = fs.openSync(filePath, 'r');
+    try {
+      const head = Buffer.alloc(64);
+      const n = fs.readSync(fd, head, 0, 64, 0);
+      return detectWallpaperKindFromBuffer(head.subarray(0, n));
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch (_) {
+    return null;
+  }
+}
+
+function repairWallpaperItem(wp) {
+  if (!wp || typeof wp !== 'object' || !wp.filePath) return { wp, changed: false };
+  if (!fs.existsSync(wp.filePath)) return { wp, changed: false };
+  const sniffed = sniffWallpaperFile(wp.filePath);
+  if (!sniffed) return { wp, changed: false };
+  const curExt = path.extname(wp.filePath).toLowerCase();
+  const extMismatch = (sniffed.kind === 'video' || sniffed.format === 'gif') && curExt !== sniffed.ext;
+  const metaMismatch = wp.type !== sniffed.kind || wp.format !== sniffed.format || !!wp.animated !== !!sniffed.animated;
+  if (!extMismatch && !metaMismatch) return { wp, changed: false };
+
+  let nextPath = wp.filePath;
+  if (extMismatch && isInsideWallpaperDir(wp.filePath)) {
+    const parsed = path.parse(wp.filePath);
+    let candidate = path.join(parsed.dir, `${parsed.name}${sniffed.ext}`);
+    if (candidate !== wp.filePath) {
+      if (fs.existsSync(candidate)) {
+        candidate = path.join(parsed.dir, `${parsed.name}-${Date.now()}${sniffed.ext}`);
+      }
+      try {
+        fs.renameSync(wp.filePath, candidate);
+        nextPath = candidate;
+      } catch (_) {}
+    }
+  }
+  const repaired = normalizeWallpaper({
+    ...wp,
+    type: sniffed.kind,
+    format: sniffed.format,
+    animated: !!sniffed.animated,
+    filePath: nextPath,
+    url: pathToFileURL(nextPath).href,
+    kenBurns: (sniffed.kind === 'video' || sniffed.animated) ? false : wp.kenBurns,
+  });
+  return { wp: repaired || wp, changed: true };
+}
+
+function repairStoredWallpapers(s) {
+  if (!s || typeof s !== 'object') return false;
+  let changed = false;
+  const repairedById = new Map();
+  if (Array.isArray(s.wallpapers)) {
+    s.wallpapers = s.wallpapers.map((item) => {
+      const r = repairWallpaperItem(item);
+      if (r.changed) changed = true;
+      if (r.wp && r.wp.id) repairedById.set(r.wp.id, r.wp);
+      return r.wp;
+    }).filter(Boolean);
+  }
+  if (s.wallpaper) {
+    if (s.wallpaper.id && repairedById.has(s.wallpaper.id)) {
+      const synced = repairedById.get(s.wallpaper.id);
+      if (synced.url !== s.wallpaper.url || synced.type !== s.wallpaper.type || synced.format !== s.wallpaper.format) {
+        s.wallpaper = synced;
+        changed = true;
+      }
+    } else {
+      const r = repairWallpaperItem(s.wallpaper);
+      if (r.changed) {
+        s.wallpaper = r.wp;
+        changed = true;
       }
     }
+  }
+  return changed;
+}
+
+function deleteWallpaperFileIfUnused(filePath) {
+  if (!isInsideWallpaperDir(filePath)) return;
+  const list = Array.isArray(store.settings.wallpapers) ? store.settings.wallpapers : [];
+  const stillUsed = list.some((w) => w && w.filePath === filePath)
+    || (store.settings.wallpaper && store.settings.wallpaper.filePath === filePath);
+  if (stillUsed) return;
+  try {
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
   } catch (_) {}
 }
 
-ipcMain.handle('theme:pickWallpaper', async () => {
-  const res = await dialog.showOpenDialog(win, {
-    title: 'Pilih Live Wallpaper (Gambar atau Video)',
-    properties: ['openFile'],
-    filters: [
-      { name: 'Gambar & Video', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'webm', 'mov'] },
-      { name: 'Gambar', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] },
-      { name: 'Video', extensions: ['mp4', 'webm', 'mov'] },
-    ],
-  });
-  if (res.canceled || !res.filePaths || !res.filePaths[0]) return { canceled: true };
-  const srcPath = res.filePaths[0];
-  const ext = path.extname(srcPath).toLowerCase();
-  const isImage = WALLPAPER_IMAGE_EXTS.has(ext);
-  const isVideo = WALLPAPER_VIDEO_EXTS.has(ext);
-  if (!isImage && !isVideo) {
-    return { ok: false, error: 'Format tidak didukung. Gunakan PNG/JPG/WEBP/GIF atau MP4/WEBM/MOV.' };
+function importWallpaperFromPath(srcPath, opts = {}) {
+  if (!srcPath || typeof srcPath !== 'string') {
+    return { ok: false, error: 'Path file wallpaper tidak valid.' };
   }
   let stat;
   try { stat = fs.statSync(srcPath); } catch (_) {
     return { ok: false, error: 'Gagal membaca file wallpaper.' };
   }
+  if (!stat.isFile()) {
+    return { ok: false, error: 'Path bukan file biasa.' };
+  }
+  if (stat.size <= 0) {
+    return { ok: false, error: 'File wallpaper kosong.' };
+  }
   if (stat.size > MAX_WALLPAPER_BYTES) {
     return { ok: false, error: 'Ukuran file terlalu besar (maks 60 MB agar hemat RAM).' };
   }
+  const ext = path.extname(srcPath).toLowerCase();
+  const isImage = WALLPAPER_IMAGE_EXTS.has(ext);
+  const isVideo = WALLPAPER_VIDEO_EXTS.has(ext);
+  // Jenis ditentukan ISI file dulu (magic bytes) — ekstensi hanya fallback.
+  // Tanpa ini, video bernama .jpeg tersimpan sebagai gambar diam.
+  const sniffed = sniffWallpaperFile(srcPath);
+  const kind = sniffed ? sniffed.kind : (isVideo ? 'video' : (isImage ? 'image' : null));
+  if (!kind) {
+    return { ok: false, error: 'Format tidak didukung. Gunakan PNG/JPG/WEBP/GIF atau MP4/WEBM/MOV.' };
+  }
+  const destExt = sniffed ? sniffed.ext : (ext || (kind === 'video' ? '.mp4' : '.png'));
+  const format = sniffed ? sniffed.format : destExt.replace(/^\./, '').replace('jpeg', 'jpg');
+  const animated = sniffed ? !!sniffed.animated : (kind === 'video' || format === 'gif');
+
   const dir = wallpaperDir();
   fs.mkdirSync(dir, { recursive: true });
-  removeSavedWallpapers();
-  const dest = path.join(dir, `custom-wallpaper-${Date.now()}${ext}`);
+  const id = `wp-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
+  const dest = path.join(dir, `${id}${destExt}`);
   try {
+    // Salin biner persis apa adanya (GIF tidak di-reencode -> animasi tetap utuh; video tetap utuh).
     fs.copyFileSync(srcPath, dest);
   } catch (err) {
     return { ok: false, error: `Gagal menyalin wallpaper: ${err.message}` };
   }
+
   const wp = normalizeWallpaper({
-    type: isVideo ? 'video' : 'image',
+    id,
+    type: kind,
+    format,
+    animated,
     url: pathToFileURL(dest).href,
     name: path.basename(srcPath),
     filePath: dest,
+    addedAt: Date.now(),
+    muted: true,
+    paused: false,
   });
-  store.settings.wallpaper = wp;
+  if (!wp) {
+    try { fs.unlinkSync(dest); } catch (_) {}
+    return { ok: false, error: 'Gagal memproses metadata wallpaper.' };
+  }
+
+  const list = Array.isArray(store.settings.wallpapers) ? [...store.settings.wallpapers] : [];
+  list.unshift(wp);
+  const evicted = [];
+  while (list.length > MAX_SAVED_WALLPAPERS) {
+    evicted.push(list.pop());
+  }
+  store.settings.wallpapers = list;
+
+  const scope = opts && opts.scope === 'theme' ? 'theme' : 'global';
+  const targetThemeId = (opts && THEME_IDS.includes(opts.themeId)) ? opts.themeId : store.settings.themeId;
+  if (!store.settings.wallpaperByTheme || typeof store.settings.wallpaperByTheme !== 'object') {
+    store.settings.wallpaperByTheme = {};
+  }
+  if (scope === 'theme' && THEME_IDS.includes(targetThemeId)) {
+    store.settings.wallpaperByTheme[targetThemeId] = wp.id;
+  } else {
+    store.settings.wallpaper = wp;
+    // Hapus override tema aktif jika sebelumnya ada supaya upload global langsung tampak
+    if (THEME_IDS.includes(targetThemeId) && Object.prototype.hasOwnProperty.call(store.settings.wallpaperByTheme, targetThemeId)) {
+      delete store.settings.wallpaperByTheme[targetThemeId];
+    }
+  }
+
+  Object.assign(store.settings, normalizeThemeSettings(store.settings));
+  for (const old of evicted) {
+    if (old && old.filePath) deleteWallpaperFileIfUnused(old.filePath);
+  }
   saveStore();
   pushState();
-  return { ok: true, wallpaper: wp };
+  return {
+    ok: true,
+    wallpaper: wp,
+    wallpapers: store.settings.wallpapers,
+    wallpaperByTheme: store.settings.wallpaperByTheme,
+  };
+}
+
+ipcMain.handle('theme:pickWallpaper', async (_e, opts = {}) => {
+  const res = await dialog.showOpenDialog(win, {
+    title: 'Pilih Live Wallpaper (Gambar, GIF, atau Video)',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Gambar, GIF & Video', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'webm', 'mov'] },
+      { name: 'Gambar & GIF', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] },
+      { name: 'Video', extensions: ['mp4', 'webm', 'mov'] },
+      // v0.4.4 (bug 13 Des 08:08 WIB): video unduhan sering bernama
+      // .jpeg — filter "Semua file" membiarkan file salah nama tetap
+      // dipilih; jenisnya ditentukan dari ISI file (magic bytes), bukan
+      // ekstensi.
+      { name: 'Semua file', extensions: ['*'] },
+    ],
+  });
+  if (res.canceled || !res.filePaths || !res.filePaths[0]) return { canceled: true };
+  return importWallpaperFromPath(res.filePaths[0], opts);
 });
 
-ipcMain.handle('theme:clearWallpaper', () => {
-  removeSavedWallpapers();
-  store.settings.wallpaper = null;
+ipcMain.handle('theme:importWallpaper', (_e, payload = {}) => {
+  const { filePath, scope, themeId } = payload || {};
+  return importWallpaperFromPath(filePath, { scope, themeId });
+});
+
+ipcMain.handle('theme:selectWallpaper', (_e, payload = {}) => {
+  const { id, scope, themeId } = payload || {};
+  const list = Array.isArray(store.settings.wallpapers) ? store.settings.wallpapers : [];
+  if (!store.settings.wallpaperByTheme || typeof store.settings.wallpaperByTheme !== 'object') {
+    store.settings.wallpaperByTheme = {};
+  }
+  const tid = THEME_IDS.includes(themeId) ? themeId : store.settings.themeId;
+
+  if (scope === 'theme' && THEME_IDS.includes(tid)) {
+    if (id === 'none') {
+      store.settings.wallpaperByTheme[tid] = 'none';
+    } else if (!id) {
+      delete store.settings.wallpaperByTheme[tid];
+    } else {
+      const found = list.find((w) => w && w.id === id);
+      if (!found) return { ok: false, error: 'Wallpaper tidak ditemukan di daftar.' };
+      store.settings.wallpaperByTheme[tid] = found.id;
+    }
+  } else {
+    if (!id) {
+      store.settings.wallpaper = null;
+    } else {
+      const found = list.find((w) => w && w.id === id);
+      if (!found) return { ok: false, error: 'Wallpaper tidak ditemukan di daftar.' };
+      store.settings.wallpaper = found;
+      if (THEME_IDS.includes(tid) && Object.prototype.hasOwnProperty.call(store.settings.wallpaperByTheme, tid)) {
+        delete store.settings.wallpaperByTheme[tid];
+      }
+    }
+  }
+  Object.assign(store.settings, normalizeThemeSettings(store.settings));
   saveStore();
   pushState();
-  return { ok: true };
+  return {
+    ok: true,
+    wallpaper: store.settings.wallpaper,
+    wallpapers: store.settings.wallpapers,
+    wallpaperByTheme: store.settings.wallpaperByTheme,
+  };
+});
+
+ipcMain.handle('theme:updateWallpaper', (_e, payload = {}) => {
+  const { id, patch } = payload || {};
+  if (!id || !patch || typeof patch !== 'object') return { ok: false, error: 'Parameter tidak valid.' };
+  const list = Array.isArray(store.settings.wallpapers) ? store.settings.wallpapers : [];
+  const idx = list.findIndex((w) => w && w.id === id);
+  const base = idx >= 0 ? list[idx] : (store.settings.wallpaper && store.settings.wallpaper.id === id ? store.settings.wallpaper : null);
+  if (!base) return { ok: false, error: 'Wallpaper tidak ditemukan.' };
+
+  const allowed = {};
+  for (const k of ['fit', 'position', 'blur', 'brightness', 'veilOpacity', 'muted', 'paused', 'kenBurns', 'name']) {
+    if (Object.prototype.hasOwnProperty.call(patch, k)) allowed[k] = patch[k];
+  }
+  const updated = normalizeWallpaper({ ...base, ...allowed });
+  if (!updated) return { ok: false, error: 'Pengaturan wallpaper tidak valid.' };
+
+  if (idx >= 0) list[idx] = updated;
+  else list.unshift(updated);
+  store.settings.wallpapers = list;
+  if (store.settings.wallpaper && store.settings.wallpaper.id === id) {
+    store.settings.wallpaper = updated;
+  }
+  Object.assign(store.settings, normalizeThemeSettings(store.settings));
+  saveStore();
+  pushState();
+  return {
+    ok: true,
+    wallpaper: updated,
+    wallpapers: store.settings.wallpapers,
+  };
+});
+
+ipcMain.handle('theme:deleteWallpaper', (_e, payload = {}) => {
+  const { id } = payload || {};
+  if (!id) return { ok: false, error: 'ID wallpaper wajib diisi.' };
+  const list = Array.isArray(store.settings.wallpapers) ? store.settings.wallpapers : [];
+  const target = list.find((w) => w && w.id === id)
+    || (store.settings.wallpaper && store.settings.wallpaper.id === id ? store.settings.wallpaper : null);
+  store.settings.wallpapers = list.filter((w) => w && w.id !== id);
+  if (store.settings.wallpaper && store.settings.wallpaper.id === id) {
+    store.settings.wallpaper = null;
+  }
+  if (store.settings.wallpaperByTheme && typeof store.settings.wallpaperByTheme === 'object') {
+    for (const [tid, wid] of Object.entries(store.settings.wallpaperByTheme)) {
+      if (wid === id) delete store.settings.wallpaperByTheme[tid];
+    }
+  }
+  Object.assign(store.settings, normalizeThemeSettings(store.settings));
+  if (target && target.filePath) {
+    deleteWallpaperFileIfUnused(target.filePath);
+  }
+  saveStore();
+  pushState();
+  return {
+    ok: true,
+    wallpaper: store.settings.wallpaper,
+    wallpapers: store.settings.wallpapers,
+    wallpaperByTheme: store.settings.wallpaperByTheme,
+  };
+});
+
+ipcMain.handle('theme:setThemeWallpaper', (_e, payload = {}) => {
+  const { themeId, wallpaperId } = payload || {};
+  if (!THEME_IDS.includes(themeId)) return { ok: false, error: 'Tema tidak dikenal.' };
+  if (!store.settings.wallpaperByTheme || typeof store.settings.wallpaperByTheme !== 'object') {
+    store.settings.wallpaperByTheme = {};
+  }
+  if (wallpaperId === null || wallpaperId === undefined || wallpaperId === '') {
+    delete store.settings.wallpaperByTheme[themeId];
+  } else if (wallpaperId === 'none') {
+    store.settings.wallpaperByTheme[themeId] = 'none';
+  } else {
+    const list = Array.isArray(store.settings.wallpapers) ? store.settings.wallpapers : [];
+    const found = list.find((w) => w && w.id === wallpaperId);
+    if (!found) return { ok: false, error: 'Wallpaper tidak ditemukan di daftar.' };
+    store.settings.wallpaperByTheme[themeId] = found.id;
+  }
+  Object.assign(store.settings, normalizeThemeSettings(store.settings));
+  saveStore();
+  pushState();
+  return {
+    ok: true,
+    wallpaperByTheme: store.settings.wallpaperByTheme,
+  };
+});
+
+ipcMain.handle('theme:clearWallpaper', (_e, opts = {}) => {
+  const tid = (opts && THEME_IDS.includes(opts.themeId)) ? opts.themeId : store.settings.themeId;
+  if (opts && opts.scope === 'theme' && THEME_IDS.includes(tid)) {
+    if (!store.settings.wallpaperByTheme || typeof store.settings.wallpaperByTheme !== 'object') {
+      store.settings.wallpaperByTheme = {};
+    }
+    store.settings.wallpaperByTheme[tid] = 'none';
+  } else {
+    store.settings.wallpaper = null;
+    if (store.settings.wallpaperByTheme && THEME_IDS.includes(tid)) {
+      delete store.settings.wallpaperByTheme[tid];
+    }
+  }
+  Object.assign(store.settings, normalizeThemeSettings(store.settings));
+  saveStore();
+  pushState();
+  return {
+    ok: true,
+    wallpaper: store.settings.wallpaper,
+    wallpapers: store.settings.wallpapers,
+    wallpaperByTheme: store.settings.wallpaperByTheme,
+  };
 });
 
 const validAvatar = (v) =>
@@ -2304,8 +2800,17 @@ ipcMain.handle('account:update', async (_e, payload = {}) => {
       }
     }
   } else {
+    const prevProxy = a.proxy || '';
     if (typeof payload.proxy === 'string') a.proxy = payload.proxy.trim();
-    if (views.has(a.id) && a.id !== activeId) unloadView(a.id);
+    if (a.proxy !== prevProxy && views.has(a.id)) {
+      const ses = session.fromPartition(`persist:hae-${a.id}`);
+      try {
+        if (a.proxy) await ses.setProxy({ proxyRules: a.proxy });
+        else await ses.setProxy({ mode: 'direct' });
+      } catch (e) {
+        console.error('setProxy gagal:', e.message);
+      }
+    }
   }
   if (payload.persona && typeof payload.persona === 'object') {
     a.persona = normalizePersona({ ...(a.persona || {}), ...payload.persona }, a.name);
@@ -2380,7 +2885,6 @@ ipcMain.handle('account:activate', async (_e, { id }) => {
     }
   }
   if (a.kind === 'web' && views.has(id)) {
-    touchWarm(id);
     // v0.4.4-dev (muse-switcher): reflow saat kembali ke depan + health
     // check — view foreground yang blank >4,5 dtk di-reload otomatis.
     const view = views.get(id);
@@ -2528,6 +3032,16 @@ function clickUsageSectionScript() {
   })()`;
 }
 
+function quotaSignature(q) {
+  if (!q || typeof q !== 'object') return '';
+  return JSON.stringify([
+    q.pct ?? null, q.fiveHourPct ?? null, q.weeklyPct ?? null,
+    q.resetText || '', q.fiveHourReset || '', q.weeklyReset || '',
+    q.additionalTokensText || '', q.extraUsedPercent ?? null,
+    q.topupBalance ?? null, q.topupTotal ?? null,
+  ]);
+}
+
 function applyWebQuota(account, parsed) {
   if (!account || !parsed || typeof parsed.pct !== 'number') return false;
   if (!account.quota) account.quota = { pct: null, seenAt: null, resetText: '', statusText: '' };
@@ -2540,7 +3054,40 @@ function applyWebQuota(account, parsed) {
   if (parsed.fiveHourReset) account.quota.fiveHourReset = parsed.fiveHourReset;
   if (parsed.weeklyReset) account.quota.weeklyReset = parsed.weeklyReset;
   if (parsed.additionalTokensText) account.quota.additionalTokensText = parsed.additionalTokensText;
+  if (typeof parsed.extraUsedPercent === 'number') account.quota.extraUsedPercent = parsed.extraUsedPercent;
+  if (typeof parsed.topupBalance === 'number') account.quota.topupBalance = parsed.topupBalance;
+  if (typeof parsed.topupTotal === 'number') account.quota.topupTotal = parsed.topupTotal;
   return true;
+}
+
+// Pasang wrapper fetch/XHR + __next_f + Turbopack + scan dokumen tertanam
+// (muse-switcher MIT) pada slot hidup; kalau subscription.usage tertanam di
+// HTML/RSC/script, langsung diterapkan tanpa perlu klik atau hidden view.
+async function injectAndScanSlotQuota(account, view) {
+  if (!account || account.kind !== 'web' || account.provider === 'gemini') return null;
+  if (!view || !view.webContents || view.webContents.isDestroyed()) return null;
+  await runInPage(view, quotaInterceptScript(), 3000).catch(() => null);
+  if (views.get(account.id) !== view) return null;
+  const embedded = await runInPage(view, scanEmbeddedQuotaScript(), 3000).catch(() => null);
+  if (embedded && typeof embedded === 'object' && views.get(account.id) === view) {
+    const parsed = parseUsageJson(embedded);
+    if (parsed && typeof parsed.pct === 'number') {
+      const before = quotaSignature(account.quota);
+      if (applyWebQuota(account, parsed)) {
+        if (quotaSignature(account.quota) !== before) { saveStore(); pushState(); }
+        return parsed;
+      }
+    }
+  }
+  const intercepted = await readInterceptQuotaFromSlot(account).catch(() => null);
+  if (intercepted && views.get(account.id) === view) {
+    const before = quotaSignature(account.quota);
+    if (applyWebQuota(account, intercepted)) {
+      if (quotaSignature(account.quota) !== before) { saveStore(); pushState(); }
+      return intercepted;
+    }
+  }
+  return null;
 }
 
 function saveQuotaDiag(account, attempts, error = '') {
@@ -2553,22 +3100,19 @@ function saveQuotaDiag(account, attempts, error = '') {
   return diag;
 }
 
-// ---------- Kuota realtime: intercept subscription.usage (v0.4.3) ----------
-// Sebelumnya kuota cuma dibaca saat slot load / dashboard dibuka / tombol
-// "Segarkan" — dashboard bisa basi berjam-jam padahal akun dipakai terus
-// di slotnya. Sekarang tiap respons jaringan slot yang URL-nya mirip
-// endpoint usage/subscription (xhr/fetch, bukan navigasi dokumen) memicu
-// pembacaan ulang: (1) coba ambil JSON usage dari halaman yang sama
-// (fetch same-origin, sesi login ikut — tanpa debugger/banner), parse
-// dengan parseUsageJson; (2) kalau JSON tidak memberi angka, fallback
-// scrape halaman Usage (throttle 60 dtk di dalamnya). Hasilnya masuk
-// pipeline yang SAMA (applyWebQuota -> saveStore -> pushState), jadi
-// sidebar, chat bar, dashboard & monitor semuanya ikut berubah langsung
-// tanpa refresh manual — renderer me-render ulang dashboard di setiap
-// state push (app.js onState -> render() -> renderDashboard()).
+// ---------- Kuota realtime: intercept subscription.usage + POST server action ----------
+// 1. muse-switcher (MIT): wrapper fetch/XHR + __next_f + scan dokumen tertanam
+//    + __haeRefreshBackendQuota (fetchSubscriptionAction) di dalam slot.
+// 2. ldjx7/multi-agent-account-manager (Apache-2.0): POST server action
+//    `fetchSubscriptionAction` langsung dari main process pakai cookie sesi
+//    (bekerja walau slot sedang tidur; discovery action ID dari bundle JS).
+// 3. muse2api (MIT): fallback buka dialog Usage dengan klik di slot hidup,
+//    potong innerText Usage -> Language.
+// 4. Hidden view /settings: HANYA fallback terakhir dengan backoff 3x kosong.
 const QUOTA_USAGE_DEBOUNCE_MS = 15000;
 const quotaUsageLastTrigger = new Map();
 const quotaInterceptInstalled = new Set();
+const museSubActionIdByOrigin = new Map();
 
 // Fetch JSON dari URL yang baru saja terlihat di traffic slot — hanya
 // same-origin (origin halaman slot), supaya tidak ada request lintas
@@ -2589,27 +3133,151 @@ function fetchUsageJsonScript(url) {
   })()`;
 }
 
-async function onUsageNetworkActivity(account, url) {
+function originForAccount(account) {
+  const view = views.get(account && account.id);
+  try {
+    const cur = view && view.webContents && !view.webContents.isDestroyed() ? view.webContents.getURL() : '';
+    if (cur && /^https?:\/\//i.test(cur)) return new URL(cur).origin;
+  } catch (_) {}
+  try {
+    return new URL(providerHomeUrl(account)).origin;
+  } catch (_) {
+    return 'https://muse.ai';
+  }
+}
+
+// Pola ldjx7 (Apache-2.0): POST server action `fetchSubscriptionAction`
+// langsung dari main process memakai cookie sesi partisi akun.
+async function fetchSubscriptionActionForAccount(account, opts = {}) {
+  if (!account || account.kind !== 'web' || account.provider !== 'muse') return null;
+  const origin = opts.origin || originForAccount(account);
+  const partition = `persist:hae-${account.id}`;
+  let cookieHeader = '';
+  try {
+    const ses = session.fromPartition(partition);
+    if (ses && ses.cookies && typeof ses.cookies.get === 'function') {
+      const list = await ses.cookies.get({ url: origin });
+      if (Array.isArray(list) && list.length) {
+        cookieHeader = list.map((c) => `${c.name}=${c.value}`).join('; ');
+      }
+    }
+  } catch (_) {}
+  const isLoopback = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(origin);
+  if (!cookieHeader && !isLoopback) return null;
+
+  let actionId = opts.actionId || museSubActionIdByOrigin.get(origin) || '';
+  if (!actionId) {
+    const view = views.get(account.id);
+    if (view && view.webContents && !view.webContents.isDestroyed()) {
+      try {
+        const fromPage = await runInPage(view, `(() => window.__haeSubActionId || window.__haeLastNextAction || '')()`, 1500);
+        if (typeof fromPage === 'string' && /^[0-9a-f]{32,64}$/i.test(fromPage)) actionId = fromPage;
+      } catch (_) {}
+    }
+  }
+
+  try {
+    const res = await fetchSubscriptionActionDirect({
+      origin,
+      cookieHeader,
+      actionId,
+      fetchFn: opts.fetchFn || globalThis.fetch,
+      timeoutMs: opts.timeoutMs || 10000,
+    });
+    if (res && res.actionId) museSubActionIdByOrigin.set(origin, res.actionId);
+    if (res && res.ok && res.parsed && typeof res.parsed.pct === 'number') {
+      console.log(`[quota-action] ${account.name || account.id} (${account.provider}): ${res.parsed.pct}% via ${res.source}`);
+      return res.parsed;
+    }
+  } catch (_) {}
+  return null;
+}
+
+// Pola muse-switcher (MIT): panggil server action dari dalam slot via
+// window.__haeRefreshBackendQuota() yang memakai sesi halaman langsung.
+async function refreshBackendQuotaInSlot(account) {
+  const view = views.get(account && account.id);
+  if (!view || !view.webContents || view.webContents.isDestroyed()) return null;
+  const origin = originForAccount(account);
+  const cachedId = museSubActionIdByOrigin.get(origin) || '';
+  try {
+    const detail = await runInPage(view, `(async () => {
+      try {
+        if (typeof window.__haeRefreshBackendQuota === 'function') {
+          return await window.__haeRefreshBackendQuota(${JSON.stringify(cachedId)});
+        }
+      } catch (_) {}
+      return null;
+    })()`, 8000);
+    if (detail && typeof detail === 'object') {
+      const parsed = subscriptionDetailToQuota(detail);
+      if (parsed && typeof parsed.pct === 'number') return parsed;
+    }
+  } catch (_) {}
+  return null;
+}
+
+// Pola muse2api (MIT): fallback buka dialog Usage lewat klik di slot hidup
+// (tanpa navigasi URL & tanpa hidden view), lalu parse innerText yang sudah
+// dipotong dari baris Usage sampai Language.
+async function refreshWebQuotaViaDialogClick(account) {
+  const view = views.get(account && account.id);
+  if (!view || !view.webContents || view.webContents.isDestroyed()) return null;
+  try {
+    const curUrl = view.webContents.getURL() || '';
+    if (looksLikeLoginPage(curUrl)) return null;
+    const res = await runInPage(view, openUsageDialogAndScrapeScript(), 10000);
+    if (res && res.ok && typeof res.text === 'string' && res.text.trim()) {
+      const parsed = parseWebQuotaText(res.text, account.provider);
+      if (parsed && typeof parsed.pct === 'number') {
+        console.log(`[quota-dialog] ${account.name || account.id} (${account.provider}): ${parsed.pct}% dari dialog Usage`);
+        return parsed;
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+async function onUsageNetworkActivity(account, url, details = null) {
   if (!account || account.kind !== 'web' || account.provider === 'gemini') return;
   const now = Date.now();
   const last = quotaUsageLastTrigger.get(account.id) || 0;
   if (!shouldRefreshQuotaOnUsageActivity(last, now, QUOTA_USAGE_DEBOUNCE_MS)) return;
   quotaUsageLastTrigger.set(account.id, now);
   const view = views.get(account.id);
+  const commit = (parsed, tag) => {
+    applyWebQuota(account, parsed);
+    if (!account.quota) account.quota = {};
+    account.quota.lastUsageSeenAt = now;
+    console.log(`[quota-live] ${account.name || account.id} (${account.provider}): ${parsed.pct}% dari ${tag}`);
+    saveStore();
+    pushState();
+  };
   if (view) {
-    try {
-      const res = await runInPage(view, fetchUsageJsonScript(url), 8000);
-      const parsed = res && res.ok && res.text ? parseUsageJson(res.text) : null;
-      if (parsed && typeof parsed.pct === 'number') {
-        applyWebQuota(account, parsed);
-        if (!account.quota) account.quota = {};
-        account.quota.lastUsageSeenAt = now;
-        console.log(`[quota-live] ${account.name || account.id} (${account.provider}): ${parsed.pct}% dari ${url}`);
-        saveStore();
-        pushState();
-        return;
-      }
-    } catch (_) { /* jatuh ke fallback scrape Usage */ }
+    // 1) Untuk endpoint REST usage (GET), ambil JSON same-origin langsung.
+    if (looksLikeUsageApiUrl(url)) {
+      try {
+        const res = await runInPage(view, fetchUsageJsonScript(url), 8000);
+        const parsed = res && res.ok && res.text ? parseUsageJson(res.text) : null;
+        if (parsed && typeof parsed.pct === 'number') {
+          commit(parsed, url);
+          return;
+        }
+      } catch (_) { /* lanjut ke intercept/embedded */ }
+    }
+    // 2) Untuk POST server action / RSC: wrapper fetch/XHR in-page sudah
+    //    menangkap body responsnya ke window.__haeQuotaDetail; beri jeda
+    //    singkat agar clone().text() selesai lalu baca hasilnya.
+    if (details && looksLikeRscOrServerAction(details)) {
+      try {
+        await sleep(150);
+        const intercepted = await readInterceptQuotaFromSlot(account);
+        if (intercepted && typeof intercepted.pct === 'number') {
+          commit(intercepted, `${url} (intercept)`);
+          return;
+        }
+      } catch (_) {}
+    }
   }
   await maybeRefreshWebQuotaViaUsagePage(account).catch(() => {});
 }
@@ -2619,13 +3287,31 @@ function installQuotaUsageInterceptor(account, ses) {
   if (quotaInterceptInstalled.has(account.id)) return;
   quotaInterceptInstalled.add(account.id);
   try {
+    // Tangkap header `Next-Action` dari POST server action (untuk cache action ID)
+    if (typeof ses.webRequest.onBeforeSendHeaders === 'function') {
+      ses.webRequest.onBeforeSendHeaders({ urls: ['*://*/*'] }, (details, cb) => {
+        try {
+          const hdrs = details && details.requestHeaders;
+          if (hdrs && typeof hdrs === 'object') {
+            for (const k of Object.keys(hdrs)) {
+              if (k.toLowerCase() === 'next-action') {
+                const v = Array.isArray(hdrs[k]) ? hdrs[k][0] : String(hdrs[k] || '');
+                if (/^[0-9a-f]{32,64}$/i.test(v)) {
+                  try { museSubActionIdByOrigin.set(new URL(details.url).origin, v); } catch (_) {}
+                }
+              }
+            }
+          }
+        } catch (_) {}
+        try { if (typeof cb === 'function') cb({}); } catch (_) {}
+      });
+    }
     ses.webRequest.onCompleted({ urls: ['*://*/*'] }, (details) => {
       try {
-        // Hanya panggilan API (xhr/fetch) — navigasi dokumen /settings
-        // atau /settings/usage ditangani jalur scrape, bukan di sini.
-        if (details && details.resourceType !== 'xhr' && details.resourceType !== 'fetch') return;
-        if (!details || !looksLikeUsageApiUrl(details.url)) return;
-        onUsageNetworkActivity(account, details.url).catch(() => {});
+        // Cocokkan REST usage API DAN POST server-action / RSC Next.js
+        // (tetap tolak /api/chat, /completions, /messages, dan main_frame).
+        if (!looksLikeUsageNetworkEvent(details)) return;
+        onUsageNetworkActivity(account, details.url, details).catch(() => {});
       } catch (_) {}
     });
   } catch (e) {
@@ -2633,16 +3319,127 @@ function installQuotaUsageInterceptor(account, ses) {
   }
 }
 
-// Timer dashboard-terbuka: selama dashboard dibuka, cek ulang kuota akun
-// web yang masih '?' / basi tiap 60 detik — tanpa klik manual apa pun.
+// Timer dashboard-terbuka (60 dtk): selama dashboard dibuka, baca ulang
+// kuota SEMUA akun web dari server (fresh) — tanpa klik manual apa pun.
+// BUG 13 Des 07:54 WIB: versi lama hanya me-refresh akun yang kuotanya
+// '?' / basi >30 menit. Kuota yang BERUBAH (mis. 86% -> 100% karena
+// dipakai) tapi seenAt-nya <30 menit tidak pernah dibaca ulang —
+// dashboard terasa "masih perlu refresh" walau angkanya benar saat
+// tombol Segarkan ditekan. Jalur fresh hanya memakai pembacaan jaringan
+// senyap (scan dokumen -> server action in-page -> POST server action);
+// dialog-klik / hidden view TIDAK dipakai di refresh otomatis.
 function refreshDashboardQuotas() {
   if (!dashboardOpen) return;
   for (const a of store.accounts) {
     if (a.kind !== 'web' || a.provider === 'gemini') continue;
-    const pct = a.quota && typeof a.quota.pct === 'number' ? a.quota.pct : null;
-    const stale = pct !== null && a.quota.seenAt && (Date.now() - a.quota.seenAt > 30 * 60 * 1000);
-    if (pct === null || stale) maybeRefreshWebQuotaViaUsagePage(a).catch(() => {});
+    maybeRefreshWebQuotaViaUsagePage(a, { fresh: true }).catch(() => {});
   }
+}
+
+// ---------- App Nap blocker & Keep-alive sesi/VM + Pemulihan bangun OS (v0.4.6) ----------
+// Pastikan powerSaveBlocker 'prevent-app-suspension' selalu aktif selama
+// aplikasi berjalan — dipanggil saat ready, saat jendela dipulihkan, dan
+// saat macOS bangun tidur / buka kunci layar (powerMonitor resume/unlock-screen).
+function ensureAppNapBlocker() {
+  try {
+    if (!powerSaveBlocker) return false;
+    const active = appNapBlockerId !== null &&
+      (typeof powerSaveBlocker.isStarted !== 'function' || powerSaveBlocker.isStarted(appNapBlockerId));
+    if (active) return true;
+    appNapBlockerId = powerSaveBlocker.start('prevent-app-suspension');
+    console.log(`[auto-online] App Nap dicegah (powerSaveBlocker id ${appNapBlockerId})`);
+    return true;
+  } catch (e) {
+    console.error('[auto-online] powerSaveBlocker gagal:', e && e.message);
+    return false;
+  }
+}
+
+// Pola muse2api (MIT, engine.py renew_session_http) + ldjx7 (Apache-2.0,
+// protocol_muse.rs /api/hatch/vm/wake): perpanjang sesi & bangunkan VM cloud
+// untuk akun Muse yang SEDANG BANGUN (tidak pernah menyentuh akun tidur!).
+async function keepAliveMuseSlot(account, { force = false } = {}) {
+  if (!account || account.kind !== 'web') return null;
+  const view = views.get(account.id);
+  const isLoaded = !!(view && view.webContents && !view.webContents.isDestroyed());
+  if (!isLoaded) return null;
+  const isCrashed = !!(view.webContents.isCrashed() || crashedSlotIds.has(account.id));
+  const isLoading = !!(typeof view.webContents.isLoading === 'function' && view.webContents.isLoading());
+  const url = (() => { try { return view.webContents.getURL() || ''; } catch (_) { return ''; } })();
+  if (!shouldRunSessionKeepAlive({
+    provider: account.provider,
+    isLoaded,
+    isCrashed,
+    isLoading,
+    url,
+    lastKeepAliveAtMs: lastSessionKeepAliveAt.get(account.id) || 0,
+    force,
+  })) {
+    return null;
+  }
+  lastSessionKeepAliveAt.set(account.id, Date.now());
+  const res = await runInPage(view, museSessionKeepAliveScript(), 12000).catch(() => null);
+  if (res && typeof res === 'object') {
+    if (res.authExpired) {
+      console.warn(`[keepalive] ${account.name || account.id}: /api/session 401 (butuh login ulang)`);
+    } else if (res.ok) {
+      console.log(`[keepalive] ${account.name || account.id}: sesi segar (vm=${res.vmState || '?'}${res.wakeRequested ? ', vm/wake ok' : ''})`);
+    }
+  }
+  return res;
+}
+
+// Sapuan berkala tiap 10 menit (pola muse2api _keepalive_loop) ke SEMUA akun
+// Muse yang sedang bangun — jeda 500ms antar akun agar tidak burst bersamaan.
+// Akun yang ditidurkan manual (tidak ada di `views`) TIDAK pernah disentuh.
+async function runSessionKeepAliveSweep({ force = false } = {}) {
+  if (!win || win.isDestroyed()) return;
+  for (const a of store.accounts) {
+    if (!a || a.kind !== 'web' || a.provider !== 'muse') continue;
+    if (!views.has(a.id)) continue; // akun tidur manual -> lewati
+    await keepAliveMuseSlot(a, { force }).catch(() => {});
+    if (SESSION_KEEPALIVE_STAGGER_MS > 0) await sleep(SESSION_KEEPALIVE_STAGGER_MS);
+  }
+}
+
+// Nudge lunak ke slot bangun (pola muse-switcher wakeGroupWebViewJs +
+// ldjx7 wake_and_settle_group_webview): kirim event visibilitychange/focus/
+// pageshow/online supaya WebSocket SPA langsung menyambung ulang tanpa reload.
+async function nudgeAwakeSlot(account, { wakeVm = false } = {}) {
+  if (!account || account.kind !== 'web') return null;
+  const view = views.get(account.id);
+  if (!view || !view.webContents || view.webContents.isDestroyed()) return null;
+  if (view.webContents.isCrashed() || crashedSlotIds.has(account.id)) return null;
+  const res = await runInPage(view, wakeAndSettleScript(), 3000).catch(() => null);
+  if (wakeVm && account.provider === 'muse') {
+    await keepAliveMuseSlot(account, { force: true }).catch(() => {});
+  }
+  return res;
+}
+
+// Pemulihan pasca OS bangun tidur / layar dibuka (pola muse-switcher
+// NSWorkspace.didWakeNotification + screensDidWakeNotification):
+// debounced 2,5 detik supaya Wi-Fi/jaringan selesai tersambung dulu, lalu
+// pastikan App Nap blocker hidup, nudge semua slot bangun, wake VM Muse,
+// dan jalankan probe segera. Akun yang ditidurkan manual tetap tidur.
+function scheduleWakeRecovery(reason = 'resume') {
+  ensureAppNapBlocker();
+  if (wakeRecoveryTimer) {
+    clearTimeout(wakeRecoveryTimer);
+    wakeRecoveryTimer = null;
+  }
+  wakeRecoveryTimer = setTimeout(async () => {
+    wakeRecoveryTimer = null;
+    if (!win || win.isDestroyed()) return;
+    console.log(`[auto-online] pemulihan pasca ${reason} untuk ${views.size} slot bangun`);
+    ensureAppNapBlocker();
+    layoutViews();
+    for (const a of store.accounts) {
+      if (!a || a.kind !== 'web' || !views.has(a.id)) continue;
+      await nudgeAwakeSlot(a, { wakeVm: a.provider === 'muse' }).catch(() => {});
+    }
+    await probeAllBotStatus().catch(() => {});
+  }, WAKE_RECOVERY_DELAY_MS);
 }
 
 // ---------- Probe status kerja 5 detik (v0.4.4-dev, muse-switcher) ----------
@@ -2658,7 +3455,20 @@ function probeSlotScript() {
     const bot = ${botStatusProbeScript()};
     let quota = null;
     try { quota = window.__haeQuotaDetail || null; } catch (_) {}
-    return { bot, quota };
+    // v0.4.6: bukti hidup halaman — probe lama cuma membaca tombol Stop,
+    // halaman stall/blank tetap menjawab 'idle' sehingga slot mati tidak
+    // pernah ketahuan. Sekarang juga membaca URL (chrome-error://), status
+    // WebSocket (__haeWsState), dan banner offline/reconnecting.
+    let alive = { alive: true, bodyLen: -1, url: '', ws: null, disconnectedUi: false };
+    try { alive = ${slotAliveScript()}; } catch (_) {}
+    return {
+      bot,
+      quota,
+      bodyLen: alive.bodyLen,
+      url: alive.url,
+      ws: alive.ws || null,
+      disconnectedUi: !!alive.disconnectedUi,
+    };
   })()`;
 }
 
@@ -2676,46 +3486,169 @@ function notifyWorkingDone(account) {
 
 async function probeAllBotStatus() {
   if (!win || win.isDestroyed()) return;
-  for (const a of store.accounts) {
-    if (!a || a.kind !== 'web') continue;
-    const view = views.get(a.id);
-    if (!view || view.webContents.isDestroyed()) continue;
-    let res = null;
-    try {
-      res = await runInPage(view, probeSlotScript(), 3000);
-    } catch (_) { continue; }
-    if (!res || typeof res !== 'object') continue;
-    let changed = false;
-    // Probe gagal (timeout/inject-error) -> JANGAN ubah botState: flip
-    // working -> idle palsu lebih buruk daripada status basi 5 detik.
-    if (typeof res.bot === 'string') {
-      const sending = slotSending.has(a.id) || cuSending.has(a.id);
-      const next = normalizeBotState(res.bot, sending);
-      const prev = a.botState || 'idle';
-      if (next !== prev) {
-        a.botState = next;
-        a.botStateAt = Date.now();
-        changed = true;
-        touchWarm(a.id);
-        if (shouldNotifyWorkingDone(prev, next, a.id === activeId)) notifyWorkingDone(a);
-        // View yang mulai bekerja harus tetap render (lihat layoutViews).
-        if (next === 'working') applyVisibility();
+  const nowStart = Date.now();
+  if (probeRunning && (nowStart - probeRunningSince < 45000)) return;
+  probeRunning = true;
+  probeRunningSince = nowStart;
+  lastProbeAt = nowStart;
+  try {
+    for (const a of store.accounts) {
+      if (!a || a.kind !== 'web') continue;
+      const view = views.get(a.id);
+      if (!view || view.webContents.isDestroyed()) continue;
+      // v0.4.6 auto online: pulihkan slot mati — crash -> buat ulang total,
+      // halaman stall/blank/error/WS-mati -> reload. JANGAN ganggu kiriman
+      // yang sedang jalan (live set slotSending/cuSending — dibersihkan di
+      // finally, jadi 'wait' selalu berbatas), dan beri jeda 60 detik antar
+      // pemulihan (backoff) supaya tidak reload berulang kalau jaringan down.
+      // 'working' dari botState SENGAJA tidak dipakai sebagai guard untuk
+      // crash: itu status turunan DOM yang sudah mati — kalau dipakai, slot
+      // yang crash persis saat membalas tidak pernah pulih (deadlock).
+      const sendingNow = slotSending.has(a.id) || cuSending.has(a.id);
+      const workingNow = (a.botState || 'idle') === 'working';
+      const recoverDeadSlot = async (reason, crashed) => {
+        const action = pickDeadSlotRecovery({
+          crashed,
+          sending: sendingNow,
+          lastRecoverAtMs: lastDeadReloadAt.get(a.id) || 0,
+        });
+        if (action === 'wait') return false;
+        if (action === 'recreate') {
+          try { await recreateDeadSlot(a); } catch (_) { return false; }
+          console.log(`[probe] slot ${a.id} dibuat ulang otomatis (${reason})`);
+          return true;
+        }
+        if (workingNow) return false;
+        const curUrl = (() => { try { return view.webContents.getURL() || ''; } catch (_) { return ''; } })();
+        try {
+          if (isDeadSlotUrl(curUrl)) {
+            const restoreUrl = isSafeRestoreUrl(a.hibernation && a.hibernation.lastUrl, a.provider)
+              ? a.hibernation.lastUrl
+              : providerHomeUrl(a);
+            view.webContents.loadURL(restoreUrl);
+          } else {
+            view.webContents.reload();
+          }
+        } catch (_) { return false; }
+        slotReady.set(a.id, false);
+        probeFailCount.set(a.id, 0);
+        slotDisconnectedSince.delete(a.id);
+        slotNudgedForOutage.delete(a.id);
+        lastDeadReloadAt.set(a.id, Date.now());
+        console.log(`[probe] slot ${a.id} di-reload otomatis (${reason})`);
+        return true;
+      };
+      // Renderer crash: jangan buang waktu probe ke halaman mati — pulihkan
+      // langsung di tick ini (kecuali sedang mengirim / backoff).
+      if (view.webContents.isCrashed() || crashedSlotIds.has(a.id)) {
+        await recoverDeadSlot('renderer crash', true);
+        continue;
       }
-    }
-    // Kuota dari wrapper in-page — pipeline SAMA (applyWebQuota -> pushState).
-    if (res.quota && typeof res.quota === 'object') {
-      const parsed = subscriptionDetailToQuota(res.quota);
-      if (typeof parsed.pct === 'number') {
-        const lastPct = a.quota && a.quota.pct;
-        if (applyWebQuota(a, parsed)) {
-          if (a.quota.pct !== lastPct) changed = true;
+      let res = null;
+      try {
+        res = await runInPage(view, probeSlotScript(), 3000);
+      } catch (_) { res = { ok: false }; }
+      // v0.4.6: probe tidak bisa bicara dengan halaman (timeout/inject-error).
+      // JANGAN ubah botState (status basi lebih baik daripada flip palsu),
+      // tapi hitung — 3x gagal berturut-turut = slot mati -> reload otomatis.
+      if (!res || typeof res !== 'object' || res.ok === false || typeof res.bot !== 'string') {
+        const fails = (probeFailCount.get(a.id) || 0) + 1;
+        probeFailCount.set(a.id, fails);
+        if (fails >= DEAD_SLOT_PROBE_FAILS) {
+          await recoverDeadSlot(`probe gagal ${fails}x berturut-turut`, false);
+        }
+        continue;
+      }
+      probeFailCount.set(a.id, 0);
+      // v0.4.6: halaman kosong / chrome-error:// / about:blank padahal view
+      // sudah cukup umur = slot mati -> reload otomatis.
+      const viewAgeMs = Date.now() - (viewCreatedAt.get(a.id) || Date.now());
+      if (typeof res.bodyLen === 'number' || typeof res.url === 'string') {
+        if (shouldAutoReloadDeadSlot({
+          failCount: 0,
+          bodyLen: typeof res.bodyLen === 'number' ? res.bodyLen : -1,
+          viewAgeMs,
+          url: typeof res.url === 'string' ? res.url : '',
+        })) {
+          await recoverDeadSlot(`halaman mati (url=${res.url || '?'}, body=${res.bodyLen}, umur=${Math.round(viewAgeMs / 1000)} dtk)`, false);
+          continue;
         }
       }
+      // v0.4.6: pantau WebSocket putus & banner offline/reconnecting di latar.
+      // 15 dtk pertama -> nudge lunak (focus/visibilitychange/online + wake VM
+      // Muse) agar reconnect tanpa bongkar DOM; 45 dtk tetap putus -> reload.
+      const wsInfo = res.ws && typeof res.ws === 'object' ? res.ws : null;
+      const wsDeadNow = !!(wsInfo && wsInfo.openedCount > 0 && wsInfo.openCount === 0);
+      const disconnUiNow = !!res.disconnectedUi;
+      if (wsDeadNow || disconnUiNow) {
+        const nowTs = Date.now();
+        if (!slotDisconnectedSince.has(a.id)) slotDisconnectedSince.set(a.id, nowTs);
+        const since = slotDisconnectedSince.get(a.id);
+        const elapsedDown = Math.max(0, nowTs - since);
+        const connAction = pickConnectionRecovery({
+          wsDeadMs: wsDeadNow ? elapsedDown : 0,
+          disconnectedMs: disconnUiNow ? elapsedDown : 0,
+          nudged: slotNudgedForOutage.has(a.id),
+          sending: sendingNow,
+          working: workingNow,
+          lastRecoverAtMs: lastDeadReloadAt.get(a.id) || 0,
+          nowMs: nowTs,
+        });
+        if (connAction === 'nudge') {
+          slotNudgedForOutage.add(a.id);
+          console.log(`[probe] slot ${a.id} koneksi putus ${Math.round(elapsedDown / 1000)} dtk — kirim wake nudge${a.provider === 'muse' ? ' + vm/wake' : ''}`);
+          nudgeAwakeSlot(a, { wakeVm: a.provider === 'muse' }).catch(() => {});
+        } else if (connAction === 'reload') {
+          await recoverDeadSlot(`koneksi/WebSocket putus ${Math.round(elapsedDown / 1000)} dtk`, false);
+          continue;
+        }
+      } else {
+        slotDisconnectedSince.delete(a.id);
+        slotNudgedForOutage.delete(a.id);
+      }
+      let changed = false;
+      // Probe gagal (timeout/inject-error) -> JANGAN ubah botState: flip
+      // working -> idle palsu lebih buruk daripada status basi 5 detik.
+      if (typeof res.bot === 'string') {
+        const sending = slotSending.has(a.id) || cuSending.has(a.id);
+        const next = normalizeBotState(res.bot, sending);
+        const prev = a.botState || 'idle';
+        if (next !== prev) {
+          a.botState = next;
+          a.botStateAt = Date.now();
+          changed = true;
+          if (shouldNotifyWorkingDone(prev, next, a.id === activeId)) notifyWorkingDone(a);
+          // v0.4.4 realtime (13 Des 07:54 WIB): working -> idle = balasan
+          // selesai = kuota baru saja terpakai. Segarkan angka kuota dari
+          // server (fresh, throttle 60 dtk di dalamnya) supaya dashboard /
+          // sidebar berubah sendiri dalam hitungan detik, tanpa klik
+          // refresh. Fire-and-forget: jangan tahan probe 5 detik.
+          if (prev === 'working' && next === 'idle' && a.provider !== 'gemini') {
+            maybeRefreshWebQuotaViaUsagePage(a, { fresh: true }).catch(() => {});
+          }
+          // View yang mulai bekerja harus tetap render (lihat layoutViews).
+          if (next === 'working') applyVisibility();
+        }
+      }
+      // Kuota dari wrapper in-page — pipeline SAMA (applyWebQuota -> pushState).
+      // Bandingkan signature lengkap (termasuk resetText & additionalTokensText)
+      // agar update topup/reset ikut ter-push meski % utama tidak berubah.
+      if (res.quota && typeof res.quota === 'object') {
+        const parsed = subscriptionDetailToQuota(res.quota);
+        if (typeof parsed.pct === 'number') {
+          const beforeSig = quotaSignature(a.quota);
+          if (applyWebQuota(a, parsed)) {
+            if (quotaSignature(a.quota) !== beforeSig) changed = true;
+          }
+        }
+      }
+      if (changed) {
+        saveStore();
+        pushState();
+      }
     }
-    if (changed) {
-      saveStore();
-      pushState();
-    }
+  } finally {
+    probeRunning = false;
   }
 }
 
@@ -2724,9 +3657,14 @@ async function probeAllBotStatus() {
 // scraper cuma membaca halaman chat yang sedang dibuka slot — di sana tidak
 // ada angka kuota sama sekali, jadi refresh berkali-kali tetap '?'/UNKNOWN
 // meski akun sudah login dan Chat Utama jalan.
-// Perbaikan: buka halaman Usage di view TERSEMBUNYI dengan partisi sesi yang
-// SAMA dengan slot akun (cookie/login ikut), baca teksnya, lalu hancurkan
-// view itu. Slot chat pengguna TIDAK dinavigasi / TIDAK diganggu.
+// Perbaikan v0.4.4: JALUR UTAMA adalah (1) intercept JSON subscription.usage
+// + scan dokumen tertanam (muse-switcher MIT), (2) POST server action
+// fetchSubscriptionAction langsung pakai cookie sesi (ldjx7 Apache-2.0),
+// (3) fallback buka dialog Usage dengan klik di slot hidup (muse2api MIT).
+// Fungsi di bawah ini — hidden view ke halaman Usage — HANYA fallback
+// terakhir, dan DILEWATI setelah 3x halaman kosong 0 karakter (bukti
+// Diagnosa 13 Des 05:30 WIB: /settings mengembalikan halaman kosong
+// untuk kedua akun; Usage bukan rute, datanya dari JSON).
 function scrapeQuotaTextScript() {
   return `(() => {
     const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim();
@@ -2803,18 +3741,21 @@ async function refreshWebQuotaViaUsagePage(account, usageUrlsOverride) {
         });
       }
       if (polled.parsed) {
+        hiddenViewEmptyFails.delete(account.id); // sekali berhasil, backoff reset
         const diag = saveQuotaDiag(account, allAttempts, '');
         // Bentuk kembali HARUS { parsed, ... } seperti `empty` di atas
         // dan jalur gagal di bawah — maybeRefresh membaca `via.parsed`.
-        // (Bug v0.4.4-dev: pernah di-return `{ ...polled.parsed, ... }`
-        // sehingga pct ada di top-level tapi via.parsed undefined dan
-        // hasil scrape Usage TIDAK PERNAH diterapkan ke account.quota —
-        // inilah kenapa kuota tetap '?' live padahal diagnosa membuktikan
-        // angka 86% ketemu di halaman Usage.)
         return { parsed: polled.parsed, url: polled.url || finalUrl, attempts: allAttempts, diag };
       }
       // URL kandidat berikutnya.
     }
+    // Backoff hidden-view: kalau SEMUA attempt mengembalikan teks kosong
+    // (0 karakter — bukti Diagnosa 13 Des 05:30 WIB), hitung sebagai satu
+    // kegagalan kosong beruntun; begitu ada teks, reset. Setelah 3x,
+    // maybeRefresh melewati jalur ini (shouldSkipHiddenView).
+    const allEmpty = allAttempts.length > 0 && allAttempts.every((a) => !a.error && !((a.text || '').trim()));
+    if (allEmpty) hiddenViewEmptyFails.set(account.id, (hiddenViewEmptyFails.get(account.id) || 0) + 1);
+    else if (allAttempts.some((a) => (a.text || '').trim())) hiddenViewEmptyFails.delete(account.id);
     const diag = saveQuotaDiag(account, allAttempts, 'angka kuota tidak muncul di halaman Usage');
     return { parsed: null, url: '', attempts: allAttempts, diag };
   } finally {
@@ -2826,10 +3767,48 @@ async function refreshWebQuotaViaUsagePage(account, usageUrlsOverride) {
 // satu akun tidak di-scrape lebih dari 1x per 60 detik kecuali force.
 const quotaRefreshInflight = new Map();
 const quotaRefreshLastAt = new Map();
+// Hitung kegagalan hidden-view beruntun yang mengembalikan halaman kosong
+// (0 karakter) per akun — dipakai backoff shouldSkipHiddenView().
+const hiddenViewEmptyFails = new Map();
+
+// JALUR UTAMA kuota (v0.4.4): baca cache intercept JSON subscription.usage
+// dari slot HIDUP — wrapper fetch/XHR menyimpan window.__haeQuotaDetail
+// (+ localStorage) tiap respons mengandung usage. Tanpa navigasi, tanpa
+// hidden view, tanpa mengganggu chat. Kembalikan parsed atau null.
+async function readInterceptQuotaFromSlot(account) {
+  const view = views.get(account && account.id);
+  if (!view || !view.webContents || view.webContents.isDestroyed()) return null;
+  let detail = null;
+  try {
+    detail = await runInPage(view, `(() => {
+      try {
+        if (window.__haeQuotaDetail && typeof window.__haeQuotaDetail === 'object') return window.__haeQuotaDetail;
+        const c = localStorage.getItem('__hae_cached_quota_detail__');
+        if (c) { const d = JSON.parse(c); if (d && typeof d === 'object') return d; }
+      } catch (_) {}
+      return null;
+    })()`, 3000);
+  } catch (_) { return null; }
+  if (!detail || typeof detail !== 'object') return null;
+  // Cache basi (>30 menit) jangan dipakai — biar jalur lain yang coba.
+  if (detail.fetchedAt && (Date.now() - Number(detail.fetchedAt) > 30 * 60 * 1000)) return null;
+  const parsed = subscriptionDetailToQuota(detail);
+  return (parsed && typeof parsed.pct === 'number') ? parsed : null;
+}
 
 async function maybeRefreshWebQuotaViaUsagePage(account, opts = {}) {
   if (!account || account.kind !== 'web' || account.provider === 'gemini') return null;
   const force = !!opts.force;
+  // fresh (13 Des 07:54 WIB — dashboard benar-benar realtime): baca ulang
+  // dari SERVER, bukan cache intercept. Cache __haeQuotaDetail hanya
+  // diperbarui saat slot sendiri fetch usage — kuota yang berubah karena
+  // dipakai tidak masuk cache itu, jadi refresh non-force yang menerima
+  // cache <30 menit selalu mengembalikan angka LAMA dan dashboard terasa
+  // "masih perlu refresh". Mode fresh melewati short-circuit cache dan
+  // hanya memakai pembacaan jaringan senyap (scan dokumen -> server
+  // action in-page -> POST server action); dialog-klik / hidden view
+  // TIDAK dipakai di refresh otomatis (mengganggu slot / berat).
+  const fresh = !!opts.fresh;
   if (!force) {
     const last = quotaRefreshLastAt.get(account.id) || 0;
     if (Date.now() - last < 60 * 1000) return null;
@@ -2837,10 +3816,65 @@ async function maybeRefreshWebQuotaViaUsagePage(account, opts = {}) {
   if (quotaRefreshInflight.has(account.id)) return quotaRefreshInflight.get(account.id);
   const job = (async () => {
     quotaRefreshLastAt.set(account.id, Date.now());
-    // 1) Kalau slot akun ini SENDIRI sedang dibuka di halaman
-    //    Settings/Usage, scrape slot itu langsung (polling) — tidak perlu
-    //    hidden view, dan tidak mengganggu chat pengguna.
+    const finish = (parsed) => {
+      applyWebQuota(account, parsed);
+      saveStore();
+      pushState();
+      return parsed;
+    };
     const slotView = views.get(account.id);
+
+    // 0) JALUR UTAMA 1 (muse-switcher MIT): intercept JSON subscription.usage
+    //    + scan dokumen tertanam (__next_f / __NEXT_DATA__ / inline <script>)
+    //    + panggil server action in-page (__haeRefreshBackendQuota).
+    //    Mode fresh melewati cache intercept (bisa basi sampai 30 menit).
+    if (!force && !fresh) {
+      try {
+        const intercepted = await readInterceptQuotaFromSlot(account);
+        if (intercepted) return finish(intercepted);
+      } catch (_) {}
+    }
+    if (slotView && slotView.webContents && !slotView.webContents.isDestroyed()) {
+      try {
+        const embeddedObj = await runInPage(slotView, scanEmbeddedQuotaScript(), 3000);
+        const embeddedParsed = embeddedObj && typeof embeddedObj === 'object' ? parseUsageJson(embeddedObj) : null;
+        if (embeddedParsed && typeof embeddedParsed.pct === 'number') return finish(embeddedParsed);
+      } catch (_) {}
+      try {
+        const backendParsed = await refreshBackendQuotaInSlot(account);
+        if (backendParsed) return finish(backendParsed);
+      } catch (_) {}
+    }
+
+    // 1) JALUR UTAMA 2 (ldjx7 Apache-2.0): POST server action
+    //    fetchSubscriptionAction langsung dari main process pakai cookie sesi
+    //    (bekerja walau slot sedang tidur / tanpa hidden view).
+    try {
+      const directParsed = await fetchSubscriptionActionForAccount(account);
+      if (directParsed) return finish(directParsed);
+    } catch (_) {}
+
+    // Mode fresh berhenti di sini: jalur di bawah (dialog-klik / hidden
+    // view) mengganggu slot atau berat — hanya untuk refresh manual
+    // (force) atau pengisian awal. Nilai lama dipertahankan kalau semua
+    // jalur senyap gagal; dashboard tetap menampilkan angka terakhir.
+    if (fresh) {
+      saveStore();
+      pushState();
+      return null;
+    }
+
+    // Jika force dan jalur jaringan tidak tersedia, tetap terima cache intercept
+    // yang valid daripada membiarkan kuota jadi '?'.
+    if (force) {
+      try {
+        const intercepted = await readInterceptQuotaFromSlot(account);
+        if (intercepted) return finish(intercepted);
+      } catch (_) {}
+    }
+
+    // 2) Kalau slot akun ini SENDIRI sedang dibuka di halaman
+    //    Settings/Usage, scrape slot itu langsung (polling).
     try {
       const curUrl = slotView && slotView.webContents ? slotView.webContents.getURL() : '';
       if (slotView && looksLikeUsagePage(curUrl)) {
@@ -2850,23 +3884,32 @@ async function maybeRefreshWebQuotaViaUsagePage(account, opts = {}) {
           { maxWaitMs: 10000 },
         );
         if (polled.parsed) {
-          applyWebQuota(account, polled.parsed);
           saveQuotaDiag(account, polled.attempts, '');
-          saveStore();
-          pushState();
-          return polled.parsed;
+          return finish(polled.parsed);
         }
         saveQuotaDiag(account, polled.attempts, 'slot di halaman Usage tapi angkanya tidak muncul');
       }
-    } catch (_) { /* lanjut ke hidden view */ }
-    // 2) Hidden view ke halaman Usage (sesi sama, login ikut).
-    const via = await refreshWebQuotaViaUsagePage(account);
-    if (via && via.parsed) {
-      applyWebQuota(account, via.parsed);
+    } catch (_) { /* lanjut ke dialog-klik */ }
+
+    // 3) FALLBACK (muse2api MIT): buka dialog Usage lewat klik di slot hidup
+    //    (bukan navigasi URL /settings), potong innerText Usage -> Language.
+    if (slotView && slotView.webContents && !slotView.webContents.isDestroyed()) {
+      try {
+        const viaDialog = await refreshWebQuotaViaDialogClick(account);
+        if (viaDialog) return finish(viaDialog);
+      } catch (_) {}
+    }
+
+    // 4) FALLBACK TERAKHIR (terbukti mati di muse.ai: halaman kosong 0 char):
+    //    hidden view ke /settings dengan backoff 3x kosong berturut-turut.
+    if (shouldSkipHiddenView(hiddenViewEmptyFails.get(account.id) || 0)) {
+      saveQuotaDiag(account, [], 'jalur hidden-view /settings dilewati (halaman kosong 0 karakter 3x berturut-turut) — kuota dibaca dari intercept JSON / server action / dialog Usage');
       saveStore();
       pushState();
-      return via.parsed;
+      return null;
     }
+    const via = await refreshWebQuotaViaUsagePage(account);
+    if (via && via.parsed) return finish(via.parsed);
     saveStore();
     pushState();
     return null;
@@ -2891,16 +3934,11 @@ async function refreshOneWebQuota(account) {
   }
   if (!view) return { ok: false, reason: 'slot tidak bisa dibuka — cek koneksi / login' };
   await refreshWebMeta(account, view).catch(() => {});
-  // Halaman chat tidak punya angka kuota -> baca halaman Usage (slot itu
-  // sendiri kalau sedang di sana, kalau tidak view tersembunyi sesi sama).
-  // maybeRefresh... menerapkan hasilnya + menyimpan diagnosa bila gagal.
-  // (Bug v0.4.4-dev: refresh manual ini dulu dilewati total kalau pct
-  // sudah pernah terbaca sekali — kuota beku di angka lama walau pemakaian
-  // / reset / topup sudah berubah. Refresh manual HARUS baca ulang.)
+  // Refresh manual HARUS baca ulang (force: true) melalui jalur lengkap:
+  // scan dokumen -> __haeRefreshBackendQuota -> POST server action -> dialog-klik -> hidden view.
   if (account.provider !== 'gemini') {
     await maybeRefreshWebQuotaViaUsagePage(account, { force: true }).catch(() => null);
   }
-  if (!hadView) maybeResleep(account, false);
   saveStore();
   pushState();
   const pct = account.quota && typeof account.quota.pct === 'number' ? account.quota.pct : null;
@@ -2967,16 +4005,14 @@ ipcMain.handle('view:set', (_e, { mode }) => {
   dashboardOpen = mode === 'dashboard';
   applyVisibility();
   pushState();
-  // v0.4.3: buka dashboard = momen paling wajar untuk cek kuota — jalankan
-  // jalur hidden-view Usage otomatis untuk akun web yang kuotanya masih '?'
-  // atau basi (>30 mnt). Di-throttle 60 dtk per akun di dalamnya, jadi
-  // bolak-balik buka dashboard tidak membanjiri scraper.
+  // v0.4.3: buka dashboard = momen paling wajar untuk cek kuota.
+  // v0.4.4 realtime (13 Des 07:54 WIB): baca ulang SEMUA akun web dari
+  // server (fresh, throttle 60 dtk per akun di dalamnya) supaya angka
+  // yang tampil langsung terbaru — bukan cuma akun '?' / basi >30 menit.
   if (dashboardOpen) {
     for (const a of store.accounts) {
       if (a.kind !== 'web' || a.provider === 'gemini') continue;
-      const pct = a.quota && typeof a.quota.pct === 'number' ? a.quota.pct : null;
-      const stale = pct !== null && a.quota.seenAt && (Date.now() - a.quota.seenAt > 30 * 60 * 1000);
-      if (pct === null || stale) maybeRefreshWebQuotaViaUsagePage(a).catch(() => {});
+      maybeRefreshWebQuotaViaUsagePage(a, { fresh: true }).catch(() => {});
     }
   }
   return true;
@@ -3304,14 +4340,14 @@ ipcMain.handle('sessions:list', async (_e, { id }) => {
   if (account.kind === 'api') {
     return { ok: true, titles: [], hint: 'Akun API langsung kirim request baru.' };
   }
-  const { view, wasLoaded, loaded } = await ensureView(account);
+  const { view, loaded } = await ensureView(account);
   if (!loaded) {
-    maybeResleep(account, wasLoaded);
+    applyVisibility();
+    pushState();
     return { ok: false, titles: [], hint: 'Halaman tidak selesai dimuat.' };
   }
   await runInPage(view, waitComposerScript(5000), 7000);
   const titles = await runInPage(view, listSessionsScript(), 10000);
-  maybeResleep(account, wasLoaded);
   applyVisibility();
   pushState();
   if (!Array.isArray(titles)) {
@@ -3658,11 +4694,48 @@ ipcMain.handle('backup:import', async (_e, { password }) => {
 app.whenReady().then(() => {
   loadStore();
   createWindow();
+  // v0.4.6 auto online (laporan Hafiz 13 Des 11:31 WIB): cegah App Nap macOS.
+  // TANPA powerSaveBlocker, macOS men-suspend SELURUH aplikasi saat pindah
+  // ke background — timer main-process (probe 5 detik, automasi, kuota)
+  // ikut mati, jadi SEMUA slot ke-OFF sendiri walau view-nya tidak pernah
+  // di-hidden/di-unload. 'prevent-app-suspension' TIDAK mencegah display
+  // sleep (layar tetap boleh tidur — itu urusan pengguna), hanya menjaga
+  // aplikasi tetap jalan di background. Sekali akun dibangunkan, akun HARUS
+  // tetap online sampai Tidurkan manual / tutup aplikasi (aturan Hafiz
+  // 13 Des 07:59 WIB).
+  ensureAppNapBlocker();
   automationTimer = setInterval(checkDueAutomations, 30000);
   quotaLiveTimer = setInterval(refreshDashboardQuotas, 60000);
-  // v0.4.4-dev: probe status kerja 5 dtk + reclaim view idle 60 dtk.
+  // v0.4.4-dev: probe status kerja 5 dtk.
   probeTimer = setInterval(() => { probeAllBotStatus().catch(() => {}); }, BOT_STATUS_PROBE_INTERVAL_MS);
-  idleReclaimTimer = setInterval(() => { reclaimIdleViews(); }, 60000);
+  // v0.4.6 auto online (pola muse2api MIT + ldjx7 Apache-2.0): keep-alive
+  // sesi (/api/session) + VM cloud (/api/hatch/vm/wake) tiap 10 menit untuk
+  // SEMUA akun Muse yang sedang bangun agar VM cloud & cookie tidak kedaluwarsa.
+  sessionKeepAliveTimer = setInterval(() => {
+    runSessionKeepAliveSweep().catch(() => {});
+  }, SESSION_KEEPALIVE_INTERVAL_MS);
+  // v0.4.6 auto online: watchdog probe 30 detik — kalau probe 5 detik tidak
+  // jalan >30 detik (timer ke-suspend App Nap sebelum blocker aktif / laptop
+  // tidur / event-loop stall), paksa probe SEKALI sekarang begitu timer hidup
+  // lagi, supaya slot mati langsung ketahuan + auto-bangun tanpa klik manual.
+  // Catatan jujur: watchdog ini TIDAK BISA membangunkan timer yang sedang
+  // di-suspend (interval-nya sendiri ikut tidur) — yang mencegah suspend
+  // adalah powerSaveBlocker di atas; watchdog adalah jaring pengaman kedua.
+  probeWatchdogTimer = setInterval(() => {
+    if (!win || win.isDestroyed()) return;
+    ensureAppNapBlocker();
+    if (shouldForceProbeRun({ lastProbeAtMs: lastProbeAt })) {
+      console.warn('[probe-watchdog] probe 5 detik tidak jalan >30 dtk — paksa probe sekarang');
+      probeAllBotStatus().catch(() => {});
+    }
+  }, PROBE_WATCHDOG_INTERVAL_MS);
+  // v0.4.6 auto online (pola muse-switcher NSWorkspace.didWakeNotification):
+  // saat Mac/PC bangun dari tidur atau layar dibuka kuncinya, sambungkan
+  // ulang semua slot yang sedang bangun + bangunkan VM cloud Muse.
+  if (powerMonitor && typeof powerMonitor.on === 'function') {
+    powerMonitor.on('resume', () => scheduleWakeRecovery('os-resume'));
+    powerMonitor.on('unlock-screen', () => scheduleWakeRecovery('unlock-screen'));
+  }
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
@@ -3681,9 +4754,21 @@ app.on('before-quit', () => {
     clearInterval(probeTimer);
     probeTimer = null;
   }
-  if (idleReclaimTimer) {
-    clearInterval(idleReclaimTimer);
-    idleReclaimTimer = null;
+  if (probeWatchdogTimer) {
+    clearInterval(probeWatchdogTimer);
+    probeWatchdogTimer = null;
+  }
+  if (sessionKeepAliveTimer) {
+    clearInterval(sessionKeepAliveTimer);
+    sessionKeepAliveTimer = null;
+  }
+  if (wakeRecoveryTimer) {
+    clearTimeout(wakeRecoveryTimer);
+    wakeRecoveryTimer = null;
+  }
+  if (appNapBlockerId !== null) {
+    try { if (powerSaveBlocker) powerSaveBlocker.stop(appNapBlockerId); } catch (_) {}
+    appNapBlockerId = null;
   }
 });
 

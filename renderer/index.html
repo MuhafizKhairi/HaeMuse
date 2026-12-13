@@ -8,8 +8,8 @@
 </head>
 <body>
 <div id="bg-layer" aria-hidden="true">
-  <img id="live-wp-img" class="hidden" alt="" />
-  <video id="live-wp-video" class="hidden" autoplay loop muted playsinline></video>
+  <img id="live-wp-img" class="hidden" alt="" decoding="async" />
+  <video id="live-wp-video" class="hidden" autoplay loop muted playsinline preload="auto"></video>
   <canvas id="bg-canvas"></canvas>
   <div id="bg-veil"></div>
 </div>
@@ -274,11 +274,12 @@
     <!-- ============ PANEL AKUN API (1-on-1 Chat) ============ -->
     <section id="api-chat" class="hidden">
       <div class="api-head">
-        <div class="api-head-group">
+        <div class="api-head-group model-picker-wrap">
           <label class="api-inline-label" for="api-model-picker">Model</label>
-          <input id="api-model-picker" class="api-model-input mono" list="api-active-models" placeholder="gpt-4o-mini" />
-          <datalist id="api-active-models"></datalist>
+          <input id="api-model-picker" class="api-model-input mono" placeholder="gpt-4o-mini" autocomplete="off" />
+          <button id="btn-api-model-head-arrow" class="model-arrow-btn" type="button" title="Pilih model dari daftar" aria-expanded="false" aria-haspopup="listbox">▾</button>
           <button id="btn-api-model-apply" class="btn btn-ghost btn-xs">Pakai</button>
+          <div id="api-active-model-picker" class="model-picker hidden" role="listbox"></div>
         </div>
         <div class="api-head-group api-folder-group">
           <span class="api-folder-label" id="api-folder-label" title="Folder proyek lokal untuk @mention file">Folder proyek: belum dipilih</span>
@@ -297,10 +298,25 @@
       <div id="api-transcript" class="cu-transcript"></div>
       <div class="api-composer-wrap">
         <canvas id="api-edge-canvas" class="chat-edge-canvas" aria-hidden="true"></canvas>
-        <div id="api-pixel-companion" class="pixel-companion-dock" data-provider="muse" title="Musi — pixel companion HaeMuse (toggle di Pengaturan)">
+<div id="api-pc-clawd" class="pixel-companion-dock" data-species="clawd" title="Clawd — pixel companion HaeMuse (toggle di Pengaturan)">
           <span class="pixel-heart" aria-hidden="true"><svg viewBox="0 0 7 6" width="14" height="12" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="4" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="0" y="1" width="7" height="1" fill="#ff5c8a"/><rect x="0" y="2" width="7" height="1" fill="#ff5c8a"/><rect x="1" y="3" width="5" height="1" fill="#ff5c8a"/><rect x="2" y="4" width="3" height="1" fill="#ff5c8a"/><rect x="3" y="5" width="1" height="1" fill="#ff5c8a"/></svg></span>
           <div class="pixel-sprite" aria-hidden="true"></div>
-          <span class="pixel-bubble" id="api-pixel-bubble">siap bantu!</span>
+          <span class="pixel-bubble">siap bantu!</span>
+        </div>
+<div id="api-pc-cat" class="pixel-companion-dock" data-species="cat" title="Kucing — pixel companion HaeMuse (toggle di Pengaturan)">
+          <span class="pixel-heart" aria-hidden="true"><svg viewBox="0 0 7 6" width="14" height="12" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="4" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="0" y="1" width="7" height="1" fill="#ff5c8a"/><rect x="0" y="2" width="7" height="1" fill="#ff5c8a"/><rect x="1" y="3" width="5" height="1" fill="#ff5c8a"/><rect x="2" y="4" width="3" height="1" fill="#ff5c8a"/><rect x="3" y="5" width="1" height="1" fill="#ff5c8a"/></svg></span>
+          <div class="pixel-sprite" aria-hidden="true"></div>
+          <span class="pixel-bubble">siap bantu!</span>
+        </div>
+<div id="api-pc-dragon" class="pixel-companion-dock" data-species="dragon" title="Naga — pixel companion HaeMuse (toggle di Pengaturan)">
+          <span class="pixel-heart" aria-hidden="true"><svg viewBox="0 0 7 6" width="14" height="12" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="4" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="0" y="1" width="7" height="1" fill="#ff5c8a"/><rect x="0" y="2" width="7" height="1" fill="#ff5c8a"/><rect x="1" y="3" width="5" height="1" fill="#ff5c8a"/><rect x="2" y="4" width="3" height="1" fill="#ff5c8a"/><rect x="3" y="5" width="1" height="1" fill="#ff5c8a"/></svg></span>
+          <div class="pixel-sprite" aria-hidden="true"></div>
+          <span class="pixel-bubble">siap bantu!</span>
+        </div>
+<div id="api-pc-whale" class="pixel-companion-dock" data-species="whale" title="Paus — pixel companion HaeMuse (toggle di Pengaturan)">
+          <span class="pixel-heart" aria-hidden="true"><svg viewBox="0 0 7 6" width="14" height="12" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="4" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="0" y="1" width="7" height="1" fill="#ff5c8a"/><rect x="0" y="2" width="7" height="1" fill="#ff5c8a"/><rect x="1" y="3" width="5" height="1" fill="#ff5c8a"/><rect x="2" y="4" width="3" height="1" fill="#ff5c8a"/><rect x="3" y="5" width="1" height="1" fill="#ff5c8a"/></svg></span>
+          <div class="pixel-sprite" aria-hidden="true"></div>
+          <span class="pixel-bubble">siap bantu!</span>
         </div>
         <div id="api-file-popup" class="mention-popup hidden"></div>
         <div id="api-context-chips" class="context-chips hidden"></div>
@@ -350,16 +366,25 @@
       <div id="cu-status" class="cu-status hidden"></div>
       <div class="cu-composer-wrap">
         <canvas id="cu-edge-canvas" class="chat-edge-canvas" aria-hidden="true"></canvas>
-        <div id="cu-pixel-companion" class="pixel-companion-dock" data-provider="muse" title="Musi — pixel companion HaeMuse (toggle di Pengaturan)">
+<div id="cu-pc-clawd" class="pixel-companion-dock" data-species="clawd" title="Clawd — pixel companion HaeMuse (toggle di Pengaturan)">
           <span class="pixel-heart" aria-hidden="true"><svg viewBox="0 0 7 6" width="14" height="12" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="4" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="0" y="1" width="7" height="1" fill="#ff5c8a"/><rect x="0" y="2" width="7" height="1" fill="#ff5c8a"/><rect x="1" y="3" width="5" height="1" fill="#ff5c8a"/><rect x="2" y="4" width="3" height="1" fill="#ff5c8a"/><rect x="3" y="5" width="1" height="1" fill="#ff5c8a"/></svg></span>
           <div class="pixel-sprite" aria-hidden="true"></div>
-          <span class="pixel-bubble" id="cu-pixel-bubble">siap!</span>
+          <span class="pixel-bubble">siap!</span>
         </div>
-        <!-- Kepiting mini (gaya mini-crab Prism): teman kecil di bar Chat Utama,
-             bisa diseret & dilempar ke tumpukan companion. -->
-        <div id="cu-mini-crab" class="pixel-companion-dock mini-crab" data-kind="mini" title="Kepiting mini — seret & lempar ke tumpukan!">
+<div id="cu-pc-cat" class="pixel-companion-dock" data-species="cat" title="Kucing — pixel companion HaeMuse (toggle di Pengaturan)">
           <span class="pixel-heart" aria-hidden="true"><svg viewBox="0 0 7 6" width="14" height="12" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="4" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="0" y="1" width="7" height="1" fill="#ff5c8a"/><rect x="0" y="2" width="7" height="1" fill="#ff5c8a"/><rect x="1" y="3" width="5" height="1" fill="#ff5c8a"/><rect x="2" y="4" width="3" height="1" fill="#ff5c8a"/><rect x="3" y="5" width="1" height="1" fill="#ff5c8a"/></svg></span>
           <div class="pixel-sprite" aria-hidden="true"></div>
+          <span class="pixel-bubble">siap!</span>
+        </div>
+<div id="cu-pc-dragon" class="pixel-companion-dock" data-species="dragon" title="Naga — pixel companion HaeMuse (toggle di Pengaturan)">
+          <span class="pixel-heart" aria-hidden="true"><svg viewBox="0 0 7 6" width="14" height="12" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="4" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="0" y="1" width="7" height="1" fill="#ff5c8a"/><rect x="0" y="2" width="7" height="1" fill="#ff5c8a"/><rect x="1" y="3" width="5" height="1" fill="#ff5c8a"/><rect x="2" y="4" width="3" height="1" fill="#ff5c8a"/><rect x="3" y="5" width="1" height="1" fill="#ff5c8a"/></svg></span>
+          <div class="pixel-sprite" aria-hidden="true"></div>
+          <span class="pixel-bubble">siap!</span>
+        </div>
+<div id="cu-pc-whale" class="pixel-companion-dock" data-species="whale" title="Paus — pixel companion HaeMuse (toggle di Pengaturan)">
+          <span class="pixel-heart" aria-hidden="true"><svg viewBox="0 0 7 6" width="14" height="12" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="4" y="0" width="2" height="1" fill="#ff5c8a"/><rect x="0" y="1" width="7" height="1" fill="#ff5c8a"/><rect x="0" y="2" width="7" height="1" fill="#ff5c8a"/><rect x="1" y="3" width="5" height="1" fill="#ff5c8a"/><rect x="2" y="4" width="3" height="1" fill="#ff5c8a"/><rect x="3" y="5" width="1" height="1" fill="#ff5c8a"/></svg></span>
+          <div class="pixel-sprite" aria-hidden="true"></div>
+          <span class="pixel-bubble">siap!</span>
         </div>
         <div id="cu-mention-popup" class="mention-popup hidden"></div>
         <div id="cu-context-chips" class="context-chips hidden"></div>
@@ -433,15 +458,15 @@
         <span>Pilih provider web</span>
         <div class="prov-grid">
           <button type="button" class="prov-card on" data-web-prov="muse">
-            <span class="prov-mono">Mu</span>
+            <span class="prov-logo" data-logo-provider="muse"></span>
             <span><strong>Muse</strong> <span class="kind-tag web">WEB</span><small>Slot login muse.ai terisolasi.</small></span>
           </button>
           <button type="button" class="prov-card" data-web-prov="claude">
-            <span class="prov-mono">Cl</span>
+            <span class="prov-logo" data-logo-provider="claude"></span>
             <span><strong>Claude</strong> <span class="kind-tag web">WEB</span><small>claude.ai — usage mingguan + status bila terbaca.</small></span>
           </button>
           <button type="button" class="prov-card" data-web-prov="gemini">
-            <span class="prov-mono">Ge</span>
+            <span class="prov-logo" data-logo-provider="gemini"></span>
             <span><strong>Gemini</strong> <span class="kind-tag web">WEB</span><small>gemini.google.com — tampil status kerja saja.</small></span>
           </button>
         </div>
@@ -506,8 +531,11 @@
       </label>
       <label class="field">
         <span>Model <small>(isi manual atau ambil dari Tes koneksi)</small></span>
-        <input id="field-api-model" class="mono" type="text" list="api-form-models" placeholder="gpt-4o-mini" />
-        <datalist id="api-form-models"></datalist>
+        <div class="model-field-wrap">
+          <input id="field-api-model" class="mono" type="text" placeholder="gpt-4o-mini" autocomplete="off" />
+          <button id="btn-api-model-arrow" class="model-arrow-btn" type="button" title="Pilih model dari daftar" aria-expanded="false" aria-haspopup="listbox">▾</button>
+          <div id="api-form-model-picker" class="model-picker hidden" role="listbox"></div>
+        </div>
       </label>
       <div class="field">
         <span>Folder proyek lokal <small>(opsional — khusus Akun API untuk @mention file)</small></span>
@@ -559,7 +587,7 @@
 <div id="modal-broadcast" class="modal-backdrop hidden">
   <div class="modal modal-wide">
     <h2 class="h2-with-icon"><span class="btn-icon" data-icon="broadcast"></span>Broadcast ke Banyak Akun</h2>
-    <p class="modal-lead">Satu pesan dikirim ke semua akun yang dicentang. Akun Web yang tidur dibangunkan sebentar lalu ditidurkan lagi; Akun API langsung kirim request.</p>
+    <p class="modal-lead">Satu pesan dikirim ke semua akun yang dicentang. Akun Web yang tidur dibangunkan otomatis dan tetap bangun; Akun API langsung kirim request.</p>
     <div class="field">
       <div class="field-head">
         <span>Isi pesan</span>
@@ -630,8 +658,9 @@
       <div id="theme-picker-wrap" class="theme-picker-wrap">
         <div class="theme-toolbar">
           <div class="theme-tabs" id="theme-filter-tabs">
-            <button type="button" class="theme-tab on" data-theme-filter="all">Semua (25)</button>
+            <button type="button" class="theme-tab on" data-theme-filter="all">Semua (28)</button>
             <button type="button" class="theme-tab" data-theme-filter="builtin">Bawaan (6)</button>
+            <button type="button" class="theme-tab" data-theme-filter="simple">Simpel (3)</button>
             <button type="button" class="theme-tab" data-theme-filter="ascii">ASCII (19)</button>
             <button type="button" class="theme-tab" data-theme-filter="dark">Gelap</button>
             <button type="button" class="theme-tab" data-theme-filter="light">Terang</button>
@@ -645,7 +674,7 @@
     <div class="settings-row">
       <div class="settings-meta">
         <div class="settings-name" data-i18n="mode">Mode terang / gelap</div>
-        <div class="settings-sub" data-i18n="modeSub">Berlaku untuk semua 25 tema.</div>
+        <div class="settings-sub" data-i18n="modeSub">Berlaku untuk semua 28 tema.</div>
       </div>
       <button id="btn-theme-settings" class="theme-toggle" role="switch" aria-checked="false" title="Ganti tema terang / gelap">
         <span class="tt-track">
@@ -688,14 +717,96 @@
           <input id="field-studio-avatar-radius" type="range" min="0" max="50" step="2" value="22" />
         </div>
       </div>
-      <div class="studio-wp-row">
-        <div class="studio-wp-info">
-          <strong>Live Wallpaper Sendiri (Gambar / Video)</strong>
-          <span id="wp-current-name">Belum ada wallpaper — upload gambar/video milikmu sendiri (PNG/JPG/WEBP/GIF/MP4/WEBM, maks 60MB).</span>
+      <div class="studio-wp-panel">
+        <div class="studio-wp-row">
+          <div class="studio-wp-info">
+            <strong>Live Wallpaper Sendiri (Gambar / GIF / Video)</strong>
+            <span id="wp-current-name">Belum ada wallpaper — upload gambar/GIF/video milikmu sendiri (PNG/JPG/WEBP/GIF/MP4/WEBM/MOV, maks 60MB).</span>
+          </div>
+          <div class="studio-wp-actions">
+            <button id="btn-wp-pick" class="btn btn-primary btn-xs" type="button">Upload Wallpaper…</button>
+            <button id="btn-wp-pick-theme" class="btn btn-ghost btn-xs" type="button" title="Upload wallpaper khusus untuk tema yang sedang aktif">Khusus Tema Ini…</button>
+            <button id="btn-wp-clear" class="btn btn-ghost btn-xs hidden" type="button">Matikan</button>
+          </div>
         </div>
-        <div class="studio-wp-actions">
-          <button id="btn-wp-pick" class="btn btn-primary btn-xs" type="button">Upload Wallpaper…</button>
-          <button id="btn-wp-clear" class="btn btn-ghost btn-xs hidden" type="button">Hapus</button>
+
+        <div id="wp-theme-override-bar" class="wp-theme-override-bar hidden">
+          <span id="wp-theme-override-text"></span>
+          <button id="btn-wp-restore-theme" class="btn btn-ghost btn-xs" type="button">Ikut Global</button>
+        </div>
+
+        <div id="wp-controls-box" class="wp-controls-box hidden">
+          <div class="wp-quick-bar">
+            <div id="wp-video-controls" class="wp-ctrl-group hidden">
+              <button id="btn-wp-play-pause" class="btn btn-ghost btn-xs" type="button">Pause Video</button>
+              <button id="btn-wp-mute" class="btn btn-ghost btn-xs" type="button">Bisu (Mute)</button>
+            </div>
+            <label id="wp-image-controls" class="wp-check-inline hidden">
+              <input id="field-wp-kenburns" type="checkbox" checked />
+              <span>Efek hidup (Ken Burns — zoom/pan halus)</span>
+            </label>
+            <div class="wp-ctrl-group wp-scope-group">
+              <span id="wp-scope-badge" class="wp-scope-badge">Global</span>
+              <button id="btn-wp-pin-theme" class="btn btn-ghost btn-xs" type="button">Kunci ke Tema Ini</button>
+              <button id="btn-wp-off-theme" class="btn btn-ghost btn-xs" type="button">Matikan di Tema Ini</button>
+            </div>
+          </div>
+
+          <div class="studio-grid-2">
+            <label class="field" style="margin-bottom:0">
+              <span>Penyesuaian (Fit)</span>
+              <select id="field-wp-fit" class="settings-select">
+                <option value="cover">Penuh (Cover)</option>
+                <option value="contain">Utuh (Contain)</option>
+              </select>
+            </label>
+            <label class="field" style="margin-bottom:0">
+              <span>Posisi</span>
+              <select id="field-wp-position" class="settings-select">
+                <option value="center">Tengah</option>
+                <option value="top">Atas</option>
+                <option value="bottom">Bawah</option>
+                <option value="left">Kiri</option>
+                <option value="right">Kanan</option>
+                <option value="top left">Kiri Atas</option>
+                <option value="top right">Kanan Atas</option>
+                <option value="bottom left">Kiri Bawah</option>
+                <option value="bottom right">Kanan Bawah</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="wp-slider-grid">
+            <div class="studio-range-row">
+              <div class="studio-range-head">
+                <span>Blur</span>
+                <span id="val-wp-blur" class="mono">0px</span>
+              </div>
+              <input id="field-wp-blur" type="range" min="0" max="24" step="1" value="0" />
+            </div>
+            <div class="studio-range-row">
+              <div class="studio-range-head">
+                <span>Kecerahan</span>
+                <span id="val-wp-brightness" class="mono">100%</span>
+              </div>
+              <input id="field-wp-brightness" type="range" min="30" max="160" step="5" value="100" />
+            </div>
+            <div class="studio-range-row">
+              <div class="studio-range-head">
+                <span>Veil / Opacity</span>
+                <span id="val-wp-veil" class="mono">84%</span>
+              </div>
+              <input id="field-wp-veil" type="range" min="0" max="92" step="1" value="84" />
+            </div>
+          </div>
+        </div>
+
+        <div id="wp-library-box" class="wp-library-box hidden">
+          <div class="wp-library-head">
+            <span>Daftar Wallpaper Tersimpan (<span id="wp-library-count">0</span>)</span>
+            <span class="wp-library-hint">Ganti instan tanpa upload ulang</span>
+          </div>
+          <div id="wp-library-list" class="wp-library-list"></div>
         </div>
       </div>
     </div>
@@ -753,14 +864,6 @@
         <option value="normal" data-i18n="pollNormal">Normal (0,7 detik)</option>
         <option value="hemat" data-i18n="pollEco">Hemat (1,5 detik)</option>
       </select>
-    </label>
-    <label class="check-row settings-check">
-      <input id="field-auto-resleep" type="checkbox" />
-      <span data-i18n="autoResleep">Tidurkan lagi slot yang sudah lama diam (hemat RAM)</span>
-    </label>
-    <label class="field">
-      <span data-i18n="maxWarmViews">Slot web hangat yang disimpan (1–8)</span>
-      <input id="field-max-warm-views" type="number" min="1" max="8" step="1" class="settings-select" />
     </label>
     <label class="check-row settings-check">
       <input id="field-chat-prefix" type="checkbox" />
@@ -965,6 +1068,8 @@
 <script src="theme-logic.js"></script>
 <script src="theme-engine.js"></script>
 <script src="pixel-companion.js"></script>
+<script src="vendor/purify.min.js"></script>
+<script src="vendor/marked.umd.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

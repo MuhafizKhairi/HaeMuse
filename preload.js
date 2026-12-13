@@ -4,8 +4,13 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('hae', {
   getState: () => ipcRenderer.invoke('state:get'),
   setSettings: (settings) => ipcRenderer.invoke('settings:set', settings),
-  pickWallpaper: () => ipcRenderer.invoke('theme:pickWallpaper'),
-  clearWallpaper: () => ipcRenderer.invoke('theme:clearWallpaper'),
+  pickWallpaper: (opts) => ipcRenderer.invoke('theme:pickWallpaper', opts),
+  importWallpaper: (payload) => ipcRenderer.invoke('theme:importWallpaper', payload),
+  selectWallpaper: (payload) => ipcRenderer.invoke('theme:selectWallpaper', payload),
+  updateWallpaper: (id, patch) => ipcRenderer.invoke('theme:updateWallpaper', { id, patch }),
+  deleteWallpaper: (id) => ipcRenderer.invoke('theme:deleteWallpaper', { id }),
+  setThemeWallpaper: (themeId, wallpaperId) => ipcRenderer.invoke('theme:setThemeWallpaper', { themeId, wallpaperId }),
+  clearWallpaper: (opts) => ipcRenderer.invoke('theme:clearWallpaper', opts),
   setProfile: (profile) => ipcRenderer.invoke('profile:set', profile),
 
   // Akun (mendukung payload objek baru maupun argumen lama untuk kompatibilitas)

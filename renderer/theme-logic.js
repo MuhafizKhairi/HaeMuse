@@ -25,6 +25,26 @@
   const MAX_EDGE_PARTICLES = 40;
   const TARGET_FPS = 30;
   const DEFAULT_VEIL = 0.84;
+  const MAX_SAVED_WALLPAPERS = 30;
+
+  const WALLPAPER_FITS = [
+    { id: 'cover', name: 'Penuh (Cover)' },
+    { id: 'contain', name: 'Utuh (Contain)' },
+  ];
+  const WALLPAPER_FIT_IDS = WALLPAPER_FITS.map((f) => f.id);
+
+  const WALLPAPER_POSITIONS = [
+    { id: 'center', name: 'Tengah' },
+    { id: 'top', name: 'Atas' },
+    { id: 'bottom', name: 'Bawah' },
+    { id: 'left', name: 'Kiri' },
+    { id: 'right', name: 'Kanan' },
+    { id: 'top left', name: 'Kiri Atas' },
+    { id: 'top right', name: 'Kanan Atas' },
+    { id: 'bottom left', name: 'Kiri Bawah' },
+    { id: 'bottom right', name: 'Kanan Bawah' },
+  ];
+  const WALLPAPER_POSITION_IDS = WALLPAPER_POSITIONS.map((p) => p.id);
 
   const BUBBLE_STYLES = [
     { id: 'default', name: 'Ikut Tema', desc: 'Gunakan bentuk bawaan tema aktif' },
@@ -152,11 +172,12 @@
   }
 
   /*
-   * 25 Tema Resmi HaeMuse v0.4.0:
+   * 28 Tema Resmi HaeMuse v0.4.4:
    *  - 6 Bawaan: neo, glass, clean, pastel, midnight, sunset
    *  - 5 ASCII Batch 1 (TikTok @hneoz): digital-rain, koi, aurora, sakura, neon-alley
    *  - 8 ASCII Batch 2 (TikTok @dennnskiee): ember, nebula, frozen, matcha, pagoda, biolum, express, washi
    *  - 6 ASCII Batch 3 (Dikunci Hafiz): lighthouse, whale, islands, windmill, cabin, corona
+   *  - 3 Simpel (permintaan Hafiz 13 Des 2026): orca-light, orca-dark, opencode
    */
   const THEMES = [
     // -------- 6 Bawaan --------
@@ -491,6 +512,47 @@
       },
       studio: { bubbleStyle: 'outlined', composerStyle: 'neon', avatarSize: 38, avatarRadius: 24 },
     },
+
+    // -------- 3 Simpel (13 Des 2026 — permintaan Hafiz: tema standar ala Orca / OpenCode) --------
+    {
+      id: 'orca-light', name: 'Orca Terang', batch: 'simple', defaultMode: 'light',
+      desc: 'Standar ala Orca — terang, bersih, tanpa hiasan',
+      source: 'Diadaptasi dari palet standar Orca (Grok Day/Night)',
+      iconStyle: 'clean', asciiScene: null, defaultAmbient: 'none', defaultEdge: 'none',
+      sw: ['#f5f5f5', '#eeeeee', '#2f64d2', '#262626'],
+      bg: { light: '#f5f5f5', dark: '#0e0e0e' },
+      pal: {
+        dark: { bg: '#0e0e0e', panel: '#161616', acc: '#7aa2f7', acc2: '#e0af68', ink: '#e1e1e1' },
+        light: { bg: '#f5f5f5', panel: '#eeeeee', acc: '#2f64d2', acc2: '#7aa2f7', ink: '#262626' },
+      },
+      studio: { bubbleStyle: 'rounded', composerStyle: 'clean', avatarSize: 38, avatarRadius: 50 },
+    },
+    {
+      id: 'orca-dark', name: 'Orca Gelap', batch: 'simple', defaultMode: 'dark',
+      desc: 'Standar ala Orca — hitam pekat, tenang, minim distraksi',
+      source: 'Diadaptasi dari Orca Midnight / Orca OLED',
+      iconStyle: 'clean', asciiScene: null, defaultAmbient: 'none', defaultEdge: 'none',
+      sw: ['#000000', '#161616', '#7aa2f7', '#e1e1e1'],
+      bg: { light: '#f5f5f5', dark: '#000000' },
+      pal: {
+        dark: { bg: '#000000', panel: '#161616', acc: '#7aa2f7', acc2: '#6b7f9e', ink: '#e1e1e1' },
+        light: { bg: '#f5f5f5', panel: '#ffffff', acc: '#2f64d2', acc2: '#5b8def', ink: '#262626' },
+      },
+      studio: { bubbleStyle: 'rounded', composerStyle: 'clean', avatarSize: 38, avatarRadius: 50 },
+    },
+    {
+      id: 'opencode', name: 'OpenCode', batch: 'simple', defaultMode: 'dark',
+      desc: 'Standar ala OpenCode — terminal, mono, hangat',
+      source: 'Diadaptasi dari design system resmi OpenCode (opencode.ai) — aksen resmi #007aff diterangkan ke #4da3ff di mode gelap agar kontras ≥4.5:1',
+      iconStyle: 'clean', asciiScene: null, defaultAmbient: 'none', defaultEdge: 'none',
+      sw: ['#201d1d', '#302c2c', '#007aff', '#fdfcfc'],
+      bg: { light: '#fdfcfc', dark: '#201d1d' },
+      pal: {
+        dark: { bg: '#201d1d', panel: '#302c2c', acc: '#4da3ff', acc2: '#ff9f0a', ink: '#fdfcfc' },
+        light: { bg: '#fdfcfc', panel: '#f1eeee', acc: '#0056b3', acc2: '#b45309', ink: '#201d1d' },
+      },
+      studio: { bubbleStyle: 'terminal', composerStyle: 'terminal', avatarSize: 36, avatarRadius: 16 },
+    },
   ];
 
   const THEME_MAP = Object.create(null);
@@ -646,7 +708,7 @@
     return th.iconStyle || 'neo';
   }
 
-  /* ---------- Color & WCAG Contrast Helpers (untuk token ikon semua 25 tema) ---------- */
+  /* ---------- Color & WCAG Contrast Helpers (untuk token ikon semua 28 tema) ---------- */
   function parseColorToRgb(colorStr) {
     const s = String(colorStr || '').trim();
     if (!s) return null;
@@ -816,18 +878,107 @@
     return Object.keys(out).length ? out : null;
   }
 
+  function inferWallpaperFormatFromStr(str) {
+    if (typeof str !== 'string' || !str) return '';
+    const s = str.trim().toLowerCase();
+    if (/^data:video\/mp4/.test(s) || /\.mp4(?:$|[?#])/.test(s)) return 'mp4';
+    if (/^data:video\/webm/.test(s) || /\.webm(?:$|[?#])/.test(s)) return 'webm';
+    if (/^data:video\/quicktime/.test(s) || /\.mov(?:$|[?#])/.test(s)) return 'mov';
+    if (/^data:image\/gif/.test(s) || /\.gif(?:$|[?#])/.test(s)) return 'gif';
+    if (/^data:image\/png/.test(s) || /\.png(?:$|[?#])/.test(s)) return 'png';
+    if (/^data:image\/webp/.test(s) || /\.webp(?:$|[?#])/.test(s)) return 'webp';
+    if (/^data:image\/jpe?g/.test(s) || /\.jpe?g(?:$|[?#])/.test(s)) return 'jpg';
+    return '';
+  }
+
+  function isVideoFormat(fmt) {
+    return fmt === 'mp4' || fmt === 'webm' || fmt === 'mov';
+  }
+
+  function makeFallbackWallpaperId(url, filePath) {
+    const src = `${filePath || ''}|${url || ''}`;
+    let h = 2166136261;
+    for (let i = 0; i < src.length; i++) {
+      h ^= src.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return `wp-${(h >>> 0).toString(36)}`;
+  }
+
+  function getWallpaperKindLabel(wp) {
+    if (!wp || typeof wp !== 'object') return 'Gambar';
+    if (wp.type === 'video') return 'Video';
+    if (wp.format === 'gif' || wp.animated === true) return 'GIF';
+    return 'Gambar';
+  }
+
   function normalizeWallpaper(wp) {
     if (!wp || typeof wp !== 'object') return null;
-    const type = wp.type === 'video' ? 'video' : (wp.type === 'image' ? 'image' : '');
     const url = typeof wp.url === 'string' ? wp.url.trim() : '';
-    if (!type || !url) return null;
+    if (!url) return null;
     // Hanya terima file://, data:image/, atau data:video/ yang valid — tolak javascript:/http:
     if (!/^(file:\/\/|data:(image|video)\/)/i.test(url)) return null;
+    const filePath = typeof wp.filePath === 'string' ? wp.filePath : '';
+    const urlFmt = inferWallpaperFormatFromStr(url) || inferWallpaperFormatFromStr(filePath);
+    let type = wp.type === 'video' ? 'video' : (wp.type === 'image' ? 'image' : '');
+    // Jika URL hasil simpanan/data-URI jelas video, jangan pernah turun jadi gambar diam.
+    if (/^data:video\//i.test(url) || isVideoFormat(urlFmt)) {
+      type = 'video';
+    } else if (!type && /^data:image\//i.test(url)) {
+      type = 'image';
+    }
+    if (!type) return null;
+
+    const rawFmt = typeof wp.format === 'string' ? wp.format.trim().toLowerCase() : '';
+    const knownFormats = new Set(['mp4', 'webm', 'mov', 'gif', 'png', 'jpg', 'webp']);
+    const format = knownFormats.has(rawFmt)
+      ? rawFmt
+      : (urlFmt || inferWallpaperFormatFromStr(wp.name) || (type === 'video' ? 'mp4' : ''));
+    const animated = type === 'video'
+      ? true
+      : (typeof wp.animated === 'boolean' ? wp.animated : format === 'gif');
+
+    const fit = WALLPAPER_FIT_IDS.includes(wp.fit) ? wp.fit : 'cover';
+    const position = WALLPAPER_POSITION_IDS.includes(wp.position) ? wp.position : 'center';
+    const blur = Math.round(clampNumber(wp.blur, 0, 24, 0));
+    const brightness = Math.round(clampNumber(wp.brightness, 0.3, 1.6, 1.0) * 100) / 100;
+    let veilOpacity = null;
+    if (wp.veilOpacity !== undefined && wp.veilOpacity !== null && wp.veilOpacity !== '') {
+      const n = Number(wp.veilOpacity);
+      if (Number.isFinite(n)) {
+        veilOpacity = Math.round(clampNumber(n, 0, 0.92, DEFAULT_VEIL) * 100) / 100;
+      }
+    }
+    const muted = typeof wp.muted === 'boolean' ? wp.muted : true;
+    const paused = type === 'video' ? !!wp.paused : false;
+    // Ken Burns hanya untuk gambar statis (non-video & non-GIF); default aktif agar gambar terasa hidup.
+    const kenBurns = (type === 'image' && !animated)
+      ? (typeof wp.kenBurns === 'boolean' ? wp.kenBurns : true)
+      : false;
+
+    const rawId = typeof wp.id === 'string' ? wp.id.trim().slice(0, 64) : '';
+    const id = rawId || makeFallbackWallpaperId(url, filePath);
+    const addedAt = (typeof wp.addedAt === 'number' && Number.isFinite(wp.addedAt) && wp.addedAt > 0)
+      ? Math.round(wp.addedAt)
+      : 0;
+
     return {
+      id,
       type,
+      format,
+      animated,
       url,
-      name: typeof wp.name === 'string' ? wp.name.slice(0, 120) : 'Live Wallpaper',
-      filePath: typeof wp.filePath === 'string' ? wp.filePath : '',
+      name: typeof wp.name === 'string' && wp.name.trim() ? wp.name.trim().slice(0, 120) : 'Live Wallpaper',
+      filePath,
+      addedAt,
+      fit,
+      position,
+      blur,
+      brightness,
+      veilOpacity,
+      muted,
+      paused,
+      kenBurns,
     };
   }
 
@@ -849,8 +1000,67 @@
       if (norm) cleanOverrides[k] = norm;
     }
     s.studioOverrides = cleanOverrides;
-    s.wallpaper = normalizeWallpaper(s.wallpaper);
+
+    const normActive = normalizeWallpaper(s.wallpaper);
+    const rawList = Array.isArray(s.wallpapers) ? s.wallpapers : [];
+    const seenIds = new Set();
+    const list = [];
+    for (const item of rawList) {
+      const n = normalizeWallpaper(item);
+      if (!n || seenIds.has(n.id)) continue;
+      seenIds.add(n.id);
+      list.push(n);
+      if (list.length >= MAX_SAVED_WALLPAPERS) break;
+    }
+    if (normActive) {
+      const idx = list.findIndex((w) => w.id === normActive.id || (w.url && w.url === normActive.url));
+      if (idx === -1) {
+        list.unshift(normActive);
+        if (list.length > MAX_SAVED_WALLPAPERS) list.length = MAX_SAVED_WALLPAPERS;
+        s.wallpaper = normActive;
+      } else {
+        // Sinkronkan objek global dengan entri daftar yang tersimpan.
+        s.wallpaper = list[idx];
+      }
+    } else {
+      s.wallpaper = null;
+    }
+    s.wallpapers = list;
+
+    const validWpIds = new Set(list.map((w) => w.id));
+    const rawByTheme = (s.wallpaperByTheme && typeof s.wallpaperByTheme === 'object') ? s.wallpaperByTheme : {};
+    const cleanByTheme = {};
+    for (const [tid, wid] of Object.entries(rawByTheme)) {
+      if (!THEME_MAP[tid]) continue;
+      if (wid === 'none') {
+        cleanByTheme[tid] = 'none';
+      } else if (typeof wid === 'string' && validWpIds.has(wid)) {
+        cleanByTheme[tid] = wid;
+      }
+    }
+    s.wallpaperByTheme = cleanByTheme;
     return s;
+  }
+
+  function resolveActiveWallpaper(settings, overrideThemeId) {
+    const s = settings || {};
+    if (s.themeEnabled === false) return null;
+    const tid = (overrideThemeId && THEME_MAP[overrideThemeId])
+      ? overrideThemeId
+      : getEffectiveThemeId(s);
+    const list = Array.isArray(s.wallpapers) ? s.wallpapers : [];
+    const byTheme = (s.wallpaperByTheme && typeof s.wallpaperByTheme === 'object') ? s.wallpaperByTheme : {};
+    if (Object.prototype.hasOwnProperty.call(byTheme, tid)) {
+      const target = byTheme[tid];
+      if (target === 'none') return null;
+      const found = list.find((w) => w && w.id === target);
+      if (found) return found;
+    }
+    if (s.wallpaper && s.wallpaper.url) {
+      const synced = list.find((w) => w && (w.id === s.wallpaper.id || w.url === s.wallpaper.url));
+      return synced || s.wallpaper;
+    }
+    return null;
   }
 
   function getEffectiveStudioConfig(settings, overrideThemeId) {
@@ -926,11 +1136,72 @@
     ).join('');
   }
 
+  // Deteksi jenis wallpaper dari ISI file (magic bytes), bukan ekstensi.
+  // BUG 13 Des 08:08 WIB: Hafiz upload video tapi tersimpan sebagai
+  // "(Gambar): 1126903874790024115.jpeg" — video unduhan (Facebook/TikTok)
+  // sering bernama .jpeg padahal isinya MP4, dan picker lama hanya percaya
+  // ekstensi. Sekarang isi file yang menentukan: MP4/MOV (box 'ftyp' atau
+  // atom QuickTime wide/moov/mdat/free) & WebM/Matroska (header EBML) = video
+  // walau bernama .jpeg; JPEG/PNG/GIF/WebP = gambar walau bernama .mp4.
+  // Kembalikan { kind: 'video'|'image', ext, format, animated } atau null.
+  function detectWallpaperKindFromBuffer(buf) {
+    if (!buf || buf.length < 12) return null;
+    const ascii = (i, n) => {
+      let s = '';
+      for (let k = 0; k < n; k++) s += String.fromCharCode(buf[i + k] || 0);
+      return s;
+    };
+    // Video: MP4/MOV — box 'ftyp' di offset 4 (brand 'qt  ' = MOV).
+    if (ascii(4, 4) === 'ftyp') {
+      const brand = ascii(8, 4);
+      const isMov = brand === 'qt  ';
+      return { kind: 'video', ext: isMov ? '.mov' : '.mp4', format: isMov ? 'mov' : 'mp4', animated: true };
+    }
+    // Video: QuickTime MOV lama tanpa box ftyp di awal (atom wide/moov/mdat/free/skip/pnot).
+    const qtAtom = ascii(4, 4);
+    if (qtAtom === 'wide' || qtAtom === 'moov' || qtAtom === 'mdat' || qtAtom === 'free' || qtAtom === 'skip' || qtAtom === 'pnot') {
+      const atomSize = ((buf[0] << 24) >>> 0) + (buf[1] << 16) + (buf[2] << 8) + buf[3];
+      if (atomSize >= 8) {
+        return { kind: 'video', ext: '.mov', format: 'mov', animated: true };
+      }
+    }
+    // Video: WebM/Matroska — header EBML 1A 45 DF A3.
+    if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) {
+      return { kind: 'video', ext: '.webm', format: 'webm', animated: true };
+    }
+    // Gambar: PNG, JPEG, GIF (animasi), WebP (RIFF....WEBP, cek flag animasi VP8X/ANIM).
+    if (buf[0] === 0x89 && ascii(1, 3) === 'PNG') {
+      return { kind: 'image', ext: '.png', format: 'png', animated: false };
+    }
+    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+      return { kind: 'image', ext: '.jpg', format: 'jpg', animated: false };
+    }
+    if (ascii(0, 4) === 'GIF8' && (ascii(4, 2) === '7a' || ascii(4, 2) === '9a')) {
+      return { kind: 'image', ext: '.gif', format: 'gif', animated: true };
+    }
+    if (ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') {
+      let animated = false;
+      if (buf.length >= 21 && ascii(12, 4) === 'VP8X' && (buf[20] & 0x02)) {
+        animated = true;
+      } else if (buf.length >= 30) {
+        const hay = ascii(12, Math.min(buf.length - 12, 52));
+        if (hay.includes('ANIM')) animated = true;
+      }
+      return { kind: 'image', ext: '.webp', format: 'webp', animated };
+    }
+    return null;
+  }
+
   return {
     MAX_AMBIENT_PARTICLES,
     MAX_EDGE_PARTICLES,
     TARGET_FPS,
     DEFAULT_VEIL,
+    MAX_SAVED_WALLPAPERS,
+    WALLPAPER_FITS,
+    WALLPAPER_FIT_IDS,
+    WALLPAPER_POSITIONS,
+    WALLPAPER_POSITION_IDS,
     THEMES,
     THEME_IDS,
     THEME_BG,
@@ -966,6 +1237,9 @@
     getThemeIconTokens,
     normalizeStudioOverride,
     normalizeWallpaper,
+    detectWallpaperKindFromBuffer,
+    getWallpaperKindLabel,
+    resolveActiveWallpaper,
     normalizeThemeSettings,
     getEffectiveStudioConfig,
     resolveAmbientEffect,

@@ -22,7 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
 const { app, BrowserWindow, WebContentsView } = require('electron');
-const { parseUsageJson, looksLikeUsageApiUrl } = require('../quota-logic');
+const { parseUsageJson, looksLikeUsageApiUrl, scanEmbeddedQuotaScript } = require('../quota-logic');
 
 const ROOT = path.join(__dirname, '..');
 const RENDERER = path.join(ROOT, 'renderer');
@@ -82,10 +82,11 @@ window.__HAE_TEST__ = {
   snap() { return JSON.parse(JSON.stringify(this.state)); },
   emitState() { if (this._onState) this._onState(this.snap()); },
   // Meniru main.js pushState setelah intercept usage: ubah kuota lalu push.
-  setQuota(id, pct) {
+  setQuota(id, pct, extra) {
     const a = this.state.accounts.find((x) => x.id === id);
     if (!a) return false;
     a.quota.pct = pct; a.quota.fiveHourPct = pct; a.quota.weeklyPct = pct;
+    if (extra && typeof extra === 'object') Object.assign(a.quota, extra);
     a.quota.seenAt = Date.now();
     this.emitState();
     return true;
@@ -243,12 +244,104 @@ async function main() {
     await sleep(600);
     p = await probeDash();
     check('reset 10%: monitor Axiom tampil 10%', p.monRows.some((r) => r.includes('Axiom') && r.includes('10%')), JSON.stringify(p.monRows));
+
+    // ---- Bagian 3 (Regresi v0.4.4): subscription.usage tertanam (86%,
+    //      topup 50M, reset 14 Des) -> tampil lengkap di sidebar + dashboard
+    //      + popup Quotas/Overview, dan topup TIDAK hilang saat % utama 100%. ----
+    const EMBEDDED_SLOT_HTML = `<!doctype html><html><head><meta charset="utf-8"></head><body>
+      <div id="chat">halo</div>
+      <script>(self.__next_f=self.__next_f||[]).push([1,${JSON.stringify('5:["$","$L1",null,{"subscription":{"usage":{"percentUsed":86,"resetsAt":1797206400000,"quotaStatus":"OK"},"usageRowLabel":"Paket gratis","topupBalance":50000000,"topupTotal":50000000}}]\n')}])</script>
+    </body></html>`;
+    const embSlot = new WebContentsView({
+      webPreferences: { partition: 'test-quota-embedded-slot', contextIsolation: true, nodeIntegration: false, sandbox: true },
+    });
+    win.contentView.addChildView(embSlot);
+    embSlot.setBounds({ x: 0, y: 0, width: 600, height: 400 });
+    await embSlot.webContents.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(EMBEDDED_SLOT_HTML));
+    await sleep(400);
+    const embObj = await embSlot.webContents.executeJavaScript(scanEmbeddedQuotaScript(), true);
+    const embParsed = embObj ? parseUsageJson(embObj) : null;
+    try { embSlot.webContents.destroy(); } catch (_) {}
+    check('regresi tertanam: scan + parse dapat 86%, Reset 14 Des, Token tambahan 0% (sisa 50 M token)',
+      embParsed && embParsed.pct === 86 && embParsed.resetText === 'Reset 14 Des'
+      && embParsed.additionalTokensText === 'Token tambahan 0% (sisa 50 M token)',
+      JSON.stringify(embParsed));
+
+    // Dorong hasil parse ke renderer (meniru applyWebQuota -> pushState).
+    await js(`(() => {
+      const b = document.querySelector('[data-dash-tab="quotas"]'); if (b) b.click();
+      return window.__HAE_TEST__.setQuota('ceo', ${embParsed.pct}, ${JSON.stringify({
+        resetText: embParsed.resetText,
+        fiveHourReset: embParsed.weeklyReset,
+        weeklyReset: embParsed.weeklyReset,
+        additionalTokensText: embParsed.additionalTokensText,
+        extraUsedPercent: embParsed.extraUsedPercent,
+        topupBalance: embParsed.topupBalance,
+        topupTotal: embParsed.topupTotal,
+      })});
+    })()`);
+    await sleep(500);
+
+    const ui86 = await js(`(() => {
+      const sideRow = document.querySelector('.account-item[data-id="ceo"]');
+      const sideText = sideRow ? sideRow.textContent.replace(/\\s+/g, ' ').trim() : '';
+      const dashCards = [...document.querySelectorAll('.dq-card')].map((c) => c.textContent.replace(/\\s+/g, ' ').trim());
+      return { sideText, dashCeo: dashCards[0] || '' };
+    })()`);
+    check('sidebar tampil lengkap: 86% + Reset 14 Des + Token tambahan 0% (sisa 50 M token)',
+      ui86.sideText.includes('86%') && ui86.sideText.includes('Reset 14 Des') && ui86.sideText.includes('Token tambahan 0% (sisa 50 M token)'),
+      ui86.sideText);
+    check('dashboard tampil lengkap: 86% + Reset 14 Des + Token tambahan 0% (sisa 50 M token)',
+      ui86.dashCeo.includes('86%') && ui86.dashCeo.includes('Reset 14 Des') && ui86.dashCeo.includes('Token tambahan 0% (sisa 50 M token)'),
+      ui86.dashCeo);
+
+    // Buka popup Quotas/Overview (#prism-quota-popup) — cek tab Quotas & tab Overview.
+    await js(`(() => { openPrismQuotaPopup(document.getElementById('cu-quota-btn') || document.body); return true; })()`);
+    await sleep(300);
+    const popQuotas86 = await js(`(document.getElementById('prism-quota-popup').textContent || '').replace(/\\s+/g, ' ').trim()`);
+    check('popup Quotas tampil lengkap: 86% + Reset 14 Des + Token tambahan 0% (sisa 50 M token)',
+      popQuotas86.includes('86%') && popQuotas86.includes('Reset 14 Des') && popQuotas86.includes('Token tambahan 0% (sisa 50 M token)'),
+      popQuotas86);
+    await js(`(() => { const b = document.querySelector('[data-pq-tab="overview"]'); if (b) b.click(); return true; })()`);
+    await sleep(250);
+    const popOverview86 = await js(`(document.getElementById('prism-quota-popup').textContent || '').replace(/\\s+/g, ' ').trim()`);
+    check('popup Overview tampil lengkap: 86% + Reset 14 Des + Token tambahan 0% (sisa 50 M token)',
+      popOverview86.includes('86%') && popOverview86.includes('Reset 14 Des') && popOverview86.includes('Token tambahan 0% (sisa 50 M token)'),
+      popOverview86);
+
+    // Regresi % utama 100%: token tambahan TIDAK boleh hilang di sidebar, dashboard, maupun popup.
+    await js(`(() => {
+      window.__HAE_TEST__.setQuota('ceo', 100, {
+        resetText: 'Reset 14 Des',
+        fiveHourReset: '14 Des',
+        weeklyReset: '14 Des',
+        additionalTokensText: 'Token tambahan 0% (sisa 50 M token)',
+        extraUsedPercent: 0,
+        topupBalance: 50000000,
+        topupTotal: 50000000,
+      });
+      const b = document.querySelector('[data-pq-tab="quotas"]'); if (b) b.click();
+      return true;
+    })()`);
+    await sleep(400);
+    const ui100 = await js(`(() => {
+      const sideRow = document.querySelector('.account-item[data-id="ceo"]');
+      const sideText = sideRow ? sideRow.textContent.replace(/\\s+/g, ' ').trim() : '';
+      const dashCeo = ([...document.querySelectorAll('.dq-card')][0] || { textContent: '' }).textContent.replace(/\\s+/g, ' ').trim();
+      const popText = (document.getElementById('prism-quota-popup').textContent || '').replace(/\\s+/g, ' ').trim();
+      return { sideText, dashCeo, popText };
+    })()`);
+    check('saat kuota utama 100%: token tambahan tetap tampil di sidebar + dashboard + popup',
+      ui100.sideText.includes('100%') && ui100.sideText.includes('Token tambahan 0% (sisa 50 M token)')
+      && ui100.dashCeo.includes('100%') && ui100.dashCeo.includes('Token tambahan 0% (sisa 50 M token)')
+      && ui100.popText.includes('100%') && ui100.popText.includes('Token tambahan 0% (sisa 50 M token)'),
+      JSON.stringify(ui100));
   } finally {
     server.close();
   }
   console.log(`\nHASIL: ${passed} lolos, ${failed} gagal`);
-  if (failed) process.exitCode = 1;
   app.quit();
+  process.exit(failed ? 1 : 0);
 }
 
 app.whenReady().then(main).catch((e) => { console.error(e); process.exitCode = 1; app.quit(); });

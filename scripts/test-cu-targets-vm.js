@@ -265,8 +265,8 @@ async function main() {
     server.close();
   }
   console.log(`\nHASIL: ${passed} lolos, ${failed} gagal`);
-  if (failed) process.exitCode = 1;
   app.quit();
+  process.exit(failed ? 1 : 0);
 }
 
 app.whenReady().then(main).catch((e) => { console.error(e); process.exitCode = 1; app.quit(); });

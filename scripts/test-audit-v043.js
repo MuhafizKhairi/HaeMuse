@@ -105,7 +105,7 @@ const MEASURE = `(() => {
   if (mp && qp) { const a = mp.getBoundingClientRect(), b = qp.getBoundingClientRect(); out.pills = { modelH: a.height, quotaH: b.height, modelW: Math.round(a.width), quotaW: Math.round(b.width) }; }
   const strip = document.querySelector('#cu-logo-strip');
   if (strip) out.logoStrip = { count: strip.querySelectorAll('[data-logo-id]').length, scrollW: strip.scrollWidth, clientW: strip.clientWidth };
-  const comp = document.querySelector('#cu-pixel-companion');
+  const comp = document.querySelector('#cu-pc-clawd');
   if (comp) { const r = comp.getBoundingClientRect(); out.companion = { w: Math.round(r.width), h: Math.round(r.height), visible: r.width > 0 }; }
   out.emptyStates.cuEmpty = !!document.querySelector('.cu-empty');
   out.emptyStates.noAccounts = document.querySelectorAll('.account-item').length;

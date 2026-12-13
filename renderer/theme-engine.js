@@ -40,6 +40,7 @@
     intensity: 1.0,
     veilOpacity: TL.DEFAULT_VEIL,
     hasWallpaper: false,
+    wallpaperPaused: false,
   };
 
   let bgCanvas = null;
@@ -989,11 +990,15 @@
 
   function syncVideoPlayback() {
     const vid = document.getElementById('live-wp-video');
-    if (!vid || !vid.src) return;
-    if (!cfg.themeEnabled || cfg.paused || cfg.motionLevel === 'off' || document.hidden || isReduced()) {
+    if (!vid || !vid.getAttribute('src') || vid.classList.contains('hidden')) return;
+    const userPaused = vid.dataset.userPaused === 'true' || !!cfg.wallpaperPaused;
+    if (!cfg.themeEnabled || cfg.paused || userPaused || cfg.motionLevel === 'off' || document.hidden || isReduced()) {
       try { vid.pause(); } catch (_) {}
     } else {
-      try { vid.play().catch(() => {}); } catch (_) {}
+      try {
+        const p = vid.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch (_) {}
     }
   }
 

@@ -17,14 +17,15 @@ function test(name, fn) {
   }
 }
 
-test('total tepat 25 tema (6 bawaan + 5 batch1 + 8 batch2 + 6 batch3)', () => {
-  assert.strictEqual(TL.THEMES.length, 25);
-  assert.strictEqual(TL.THEME_IDS.length, 25);
-  assert.strictEqual(new Set(TL.THEME_IDS).size, 25);
+test('total tepat 28 tema (6 bawaan + 5 batch1 + 8 batch2 + 6 batch3 + 3 simpel)', () => {
+  assert.strictEqual(TL.THEMES.length, 28);
+  assert.strictEqual(TL.THEME_IDS.length, 28);
+  assert.strictEqual(new Set(TL.THEME_IDS).size, 28);
   assert.strictEqual(TL.THEMES.filter((t) => t.batch === 'builtin').length, 6);
   assert.strictEqual(TL.THEMES.filter((t) => t.batch === 'batch1').length, 5);
   assert.strictEqual(TL.THEMES.filter((t) => t.batch === 'batch2').length, 8);
   assert.strictEqual(TL.THEMES.filter((t) => t.batch === 'batch3').length, 6);
+  assert.strictEqual(TL.THEMES.filter((t) => t.batch === 'simple').length, 3);
 });
 
 test('tidak ada preset anime berhak cipta bawaan', () => {
@@ -61,7 +62,33 @@ test('palet asli sumber repo cocok untuk batch 1, batch 2, dan batch 3', () => {
   assert.strictEqual(TL.getThemeById('corona').pal.dark.acc, '#ffaa33');
 });
 
-test('semua 19 tema ASCII memiliki blok CSS light dan dark di renderer/styles.css', () => {
+test('palet 3 tema simpel cocok dengan referensi Orca / OpenCode', () => {
+  // Orca Terang — Grok Day
+  assert.strictEqual(TL.getThemeById('orca-light').pal.light.bg, '#f5f5f5');
+  assert.strictEqual(TL.getThemeById('orca-light').pal.light.acc, '#2f64d2');
+  assert.strictEqual(TL.getThemeById('orca-light').pal.dark.bg, '#0e0e0e');
+  assert.strictEqual(TL.getThemeById('orca-light').pal.dark.acc, '#7aa2f7');
+  // Orca Gelap — Orca Midnight / OLED (hitam pekat)
+  assert.strictEqual(TL.getThemeById('orca-dark').pal.dark.bg, '#000000');
+  assert.strictEqual(TL.getThemeById('orca-dark').pal.dark.panel, '#161616');
+  assert.strictEqual(TL.getThemeById('orca-dark').pal.dark.acc, '#7aa2f7');
+  // OpenCode — design system resmi (bg hangat #201d1d, aksen diterangkan demi kontras)
+  assert.strictEqual(TL.getThemeById('opencode').pal.dark.bg, '#201d1d');
+  assert.strictEqual(TL.getThemeById('opencode').pal.dark.panel, '#302c2c');
+  assert.strictEqual(TL.getThemeById('opencode').pal.dark.acc, '#4da3ff');
+  assert.strictEqual(TL.getThemeById('opencode').pal.light.bg, '#fdfcfc');
+  assert.strictEqual(TL.getThemeById('opencode').pal.light.acc, '#0056b3');
+  // Simpel = tanpa wallpaper ASCII / ambient / tepi
+  for (const id of ['orca-light', 'orca-dark', 'opencode']) {
+    const th = TL.getThemeById(id);
+    assert.strictEqual(th.asciiScene, null, `${id} tidak boleh punya asciiScene`);
+    assert.strictEqual(th.defaultAmbient, 'none', `${id} tidak boleh punya ambient bawaan`);
+    assert.strictEqual(th.defaultEdge, 'none', `${id} tidak boleh punya edge bawaan`);
+    assert.strictEqual(th.iconStyle, 'clean', `${id} memakai set ikon clean (minimal)`);
+  }
+});
+
+test('semua 22 tema non-bawaan memiliki blok CSS light dan dark di renderer/styles.css', () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'styles.css'), 'utf8');
   for (const th of TL.THEMES) {
     if (th.batch === 'builtin') continue;
@@ -70,7 +97,7 @@ test('semua 19 tema ASCII memiliki blok CSS light dan dark di renderer/styles.cs
   }
 });
 
-test('semua 25 tema terpetakan ke salah satu dari 6 set ikon with icons valid', () => {
+test('semua 28 tema terpetakan ke salah satu dari 6 set ikon with icons valid', () => {
   const validIcons = new Set(['neo', 'glass', 'clean', 'pastel', 'midnight', 'sunset']);
   for (const th of TL.THEMES) {
     assert.ok(validIcons.has(TL.getIconStyleForTheme(th.id)), `Icon set invalid untuk ${th.id}`);
@@ -269,7 +296,7 @@ test('normalisasi Custom Theme Studio & sanitasi URL live wallpaper', () => {
   assert.strictEqual(okWp.name, 'bg.mp4');
 });
 
-test('semua 25 tema (termasuk clean dark) memiliki blok CSS light & dark lengkap', () => {
+test('semua 28 tema (termasuk clean dark) memiliki blok CSS light & dark lengkap', () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'styles.css'), 'utf8');
   for (const th of TL.THEMES) {
     assert.ok(css.includes(`body[data-theme-id="${th.id}"][data-theme="dark"]`), `Kurang CSS dark untuk ${th.id}`);
@@ -413,7 +440,7 @@ test('toggle Tema OFF -> pemilih tema disabled dengan penjelasan jelas & blokir 
   assert.strictEqual(okPick.settings.themeId, 'sakura');
 });
 
-test('kontras warna ikon mencukupi di mode terang DAN gelap untuk SEMUA 25 tema', () => {
+test('kontras warna ikon mencukupi di mode terang DAN gelap untuk SEMUA 28 tema', () => {
   for (const th of TL.THEMES) {
     for (const mode of ['dark', 'light']) {
       const tk = TL.getThemeIconTokens(th.id, mode);
@@ -467,8 +494,123 @@ test('ikon dashboard, monitor & sidebar pakai SVG token tema (bukan emoji hardco
   assert.ok(!html.includes('🔒'), 'index.html tidak boleh lagi memakai emoji 🔒 hardcode');
   assert.ok(!appJs.includes('🤖'), 'app.js tidak boleh lagi memakai emoji 🤖 hardcode');
   assert.ok(!appJs.includes('🕒'), 'app.js tidak boleh lagi memakai emoji 🕒 hardcode');
-  assert.ok(css.includes('body[data-icon-style="neo"]'), 'styles.css harus mengatur keterbacaan via data-icon-style untuk semua 25 tema');
+  assert.ok(css.includes('body[data-icon-style="neo"]'), 'styles.css harus mengatur keterbacaan via data-icon-style untuk semua 28 tema');
   assert.ok(css.includes('--icon-color') && css.includes('--icon-accent'), 'styles.css harus mendefinisikan token --icon-color & --icon-accent');
+});
+
+test('wallpaper: deteksi jenis dari ISI file, bukan ekstensi (bug 13 Des 08:08 WIB)', () => {
+  const D = TL.detectWallpaperKindFromBuffer;
+  assert.ok(typeof D === 'function', 'detectWallpaperKindFromBuffer harus diekspor');
+  const buf = (arr) => Buffer.from(arr);
+  // MP4 bernama .jpeg (kasus Hafiz: 1126903874790024115.jpeg isi video).
+  const mp4 = buf([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0]);
+  assert.deepStrictEqual(D(mp4), { kind: 'video', ext: '.mp4', format: 'mp4', animated: true });
+  // MOV (brand qt) bernama .jpeg.
+  const mov = buf([0, 0, 0, 20, 0x66, 0x74, 0x79, 0x70, 0x71, 0x74, 0x20, 0x20, 0, 0, 0, 0]);
+  assert.deepStrictEqual(D(mov), { kind: 'video', ext: '.mov', format: 'mov', animated: true });
+  // MOV lama tanpa ftyp (atom moov di awal).
+  const movOld = buf([0, 0, 0, 20, 0x6d, 0x6f, 0x6f, 0x76, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.deepStrictEqual(D(movOld), { kind: 'video', ext: '.mov', format: 'mov', animated: true });
+  // WebM (EBML) bernama .jpeg.
+  const webm = buf([0x1a, 0x45, 0xdf, 0xa3, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.deepStrictEqual(D(webm), { kind: 'video', ext: '.webm', format: 'webm', animated: true });
+  // JPEG bernama .mp4 -> tetap gambar.
+  const jpg = buf([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.deepStrictEqual(D(jpg), { kind: 'image', ext: '.jpg', format: 'jpg', animated: false });
+  // PNG bernama .mp4 -> tetap gambar.
+  const png = buf([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.deepStrictEqual(D(png), { kind: 'image', ext: '.png', format: 'png', animated: false });
+  // GIF89a = gambar animasi.
+  assert.deepStrictEqual(D(buf([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])), { kind: 'image', ext: '.gif', format: 'gif', animated: true });
+  // WebP statis (tanpa flag ANIM).
+  assert.deepStrictEqual(D(buf([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0, 0, 0, 0])), { kind: 'image', ext: '.webp', format: 'webp', animated: false });
+  // Tidak dikenali / terlalu pendek -> null (picker tolak, bukan tebak).
+  assert.strictEqual(D(buf([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])), null);
+  assert.strictEqual(D(buf([1, 2, 3])), null);
+  assert.strictEqual(D(null), null);
+});
+
+test('wallpaper v0.4.4: normalisasi properti, label Video/GIF/Gambar, daftar & per-tema', () => {
+  // Video default: muted=true, paused=false, kenBurns=false, fit=cover, position=center
+  const vid = TL.normalizeWallpaper({
+    id: 'wp-vid-1',
+    type: 'image', // salah label — URL .mp4 harus memaksa jadi video!
+    url: 'file:///tmp/wp-1.mp4',
+    name: '1126903874790024115.jpeg',
+    fit: 'contain',
+    position: 'top right',
+    blur: 99,
+    brightness: 2.5,
+    veilOpacity: 0.35,
+  });
+  assert.strictEqual(vid.type, 'video');
+  assert.strictEqual(vid.format, 'mp4');
+  assert.strictEqual(vid.animated, true);
+  assert.strictEqual(vid.muted, true);
+  assert.strictEqual(vid.paused, false);
+  assert.strictEqual(vid.kenBurns, false);
+  assert.strictEqual(vid.fit, 'contain');
+  assert.strictEqual(vid.position, 'top right');
+  assert.strictEqual(vid.blur, 24);
+  assert.strictEqual(vid.brightness, 1.6);
+  assert.strictEqual(vid.veilOpacity, 0.35);
+  assert.strictEqual(TL.getWallpaperKindLabel(vid), 'Video');
+
+  // GIF animasi: animated=true, kenBurns=false, label='GIF'
+  const gif = TL.normalizeWallpaper({
+    id: 'wp-gif-1',
+    type: 'image',
+    format: 'gif',
+    url: 'file:///tmp/anim.gif',
+    name: 'loop.gif',
+  });
+  assert.strictEqual(gif.type, 'image');
+  assert.strictEqual(gif.animated, true);
+  assert.strictEqual(gif.kenBurns, false);
+  assert.strictEqual(TL.getWallpaperKindLabel(gif), 'GIF');
+
+  // Gambar statis: kenBurns default true, bisa dimatikan
+  const img = TL.normalizeWallpaper({
+    id: 'wp-img-1',
+    type: 'image',
+    url: 'file:///tmp/scenery.png',
+    name: 'scenery.png',
+  });
+  assert.strictEqual(img.animated, false);
+  assert.strictEqual(img.kenBurns, true);
+  assert.strictEqual(TL.getWallpaperKindLabel(img), 'Gambar');
+  const imgNoKb = TL.normalizeWallpaper({ ...img, kenBurns: false });
+  assert.strictEqual(imgNoKb.kenBurns, false);
+
+  // Daftar tersimpan + migrasi + per-tema resolveActiveWallpaper
+  const norm = TL.normalizeThemeSettings({
+    themeId: 'neo',
+    themeEnabled: true,
+    wallpaper: vid,
+    wallpapers: [vid, gif, img],
+    wallpaperByTheme: {
+      sakura: 'wp-img-1',
+      'orca-dark': 'none',
+      tidakAda: 'wp-vid-1',
+      glass: 'wp-hilang',
+    },
+  });
+  assert.strictEqual(norm.wallpapers.length, 3);
+  assert.strictEqual(norm.wallpaperByTheme.sakura, 'wp-img-1');
+  assert.strictEqual(norm.wallpaperByTheme['orca-dark'], 'none');
+  assert.strictEqual(norm.wallpaperByTheme.tidakAda, undefined);
+  assert.strictEqual(norm.wallpaperByTheme.glass, undefined);
+
+  // Resolusi aktif per tema:
+  assert.strictEqual(TL.resolveActiveWallpaper(norm, 'neo').id, 'wp-vid-1');
+  assert.strictEqual(TL.resolveActiveWallpaper(norm, 'sakura').id, 'wp-img-1');
+  assert.strictEqual(TL.resolveActiveWallpaper(norm, 'orca-dark'), null);
+  assert.strictEqual(TL.resolveActiveWallpaper({ ...norm, themeEnabled: false }, 'neo'), null);
+
+  // Migrasi store lama (punya wallpaper tapi belum punya wallpapers)
+  const migrated = TL.normalizeThemeSettings({ wallpaper: img });
+  assert.strictEqual(migrated.wallpapers.length, 1);
+  assert.strictEqual(migrated.wallpapers[0].id, migrated.wallpaper.id);
 });
 
 if (!process.exitCode) {

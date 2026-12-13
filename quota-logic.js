@@ -146,16 +146,52 @@ function formatCountdown(targetTs, now = Date.now()) {
   return `${mins}m`;
 }
 
+function formatTopupTokens(n) {
+  if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return '';
+  const fmt = (val, unit) => {
+    const r = Math.round(val * 10) / 10;
+    return `${r} ${unit} token`;
+  };
+  if (n >= 1_000_000_000) return fmt(n / 1_000_000_000, 'B');
+  if (n >= 1_000_000) return fmt(n / 1_000_000, 'M');
+  if (n >= 1_000) return fmt(n / 1_000, 'K');
+  return `${Math.round(n)} token`;
+}
+
+// Potong teks dialog/panel Usage dari baris Usage/Penggunaan sampai
+// Language/Bahasa (adopsi _parse_quota muse2api, MIT) agar teks luar dialog
+// tidak ikut ter-parse sebagai %.
+function sliceUsageDialogSection(rawText) {
+  const src = String(rawText || '');
+  const lines = src.split(/\r?\n/);
+  let start = -1;
+  let end = lines.length;
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].replace(/\s+/g, ' ').trim();
+    if (start === -1 && /^(usage|penggunaan|用量|使用量)$/i.test(t)) {
+      start = i;
+      continue;
+    }
+    if (start !== -1 && i > start && /^(language|bahasa|语言|語言|appearance|tampilan|account|akun|sign\s*out|keluar)$/i.test(t)) {
+      end = i;
+      break;
+    }
+  }
+  if (start === -1) return src;
+  return lines.slice(start, end).join('\n');
+}
+
 function parseWebQuotaText(bodyText, provider = 'muse') {
   const prov = WEB_PROVIDERS[provider] ? provider : 'muse';
-  if (prov === 'gemini') {
-    return { pct: null, fiveHourPct: null, weeklyPct: null, resetText: '', fiveHourReset: '', weeklyReset: '', additionalTokensText: '' };
-  }
-  const rawText = String(bodyText || '');
+  const empty = {
+    pct: null, fiveHourPct: null, weeklyPct: null,
+    resetText: '', fiveHourReset: '', weeklyReset: '',
+    additionalTokensText: '', extraUsedPercent: null,
+  };
+  if (prov === 'gemini') return empty;
+  const rawText = sliceUsageDialogSection(String(bodyText || ''));
   const text = rawText.replace(/\s+/g, ' ').trim();
-  if (!text) {
-    return { pct: null, fiveHourPct: null, weeklyPct: null, resetText: '', fiveHourReset: '', weeklyReset: '', additionalTokensText: '' };
-  }
+  if (!text) return empty;
 
   let pct = null;
   let fiveHourPct = null;
@@ -164,23 +200,48 @@ function parseWebQuotaText(bodyText, provider = 'muse') {
   let fiveHourReset = '';
   let weeklyReset = '';
   let additionalTokensText = '';
+  let extraUsedPercent = null;
 
-  // Baris "Token tambahan" BUKAN kuota utama — catat terpisah, jangan pernah
-  // dijadikan pct (bug v0.4.1: "Token tambahan 0% digunakan" kebaca pct=0).
-  const extraM = text.match(/token tambahan[^()]{0,60}?\(?\s*sisa\s+([\d.,]+\s*[KM]?\s*token)/i)
-    || text.match(/additional (?:tokens?|credits?)[^()]{0,60}?\(?\s*(?:remaining|sisa)\s+([\d.,]+\s*[KM]?\s*token)/i)
-    || text.match(/additional (?:tokens?|credits?)[^()]{0,60}?\(?\s*([\d.,]+\s*[KMGB]?\s*tokens?)\s+left/i);
-  if (extraM) additionalTokensText = 'sisa ' + extraM[1].replace(/\s+/g, ' ').trim();
+  // Pisahkan bagian utama vs bagian "Token tambahan" / "Additional tokens"
+  // (adopsi pemisah paket vs tambahan muse2api, MIT): % utama dan % tambahan
+  // TIDAK BOLEH tertukar, dan token tambahan tetap terbaca walau % utama 100%.
+  const extraSplitIdx = text.search(/token tambahan|additional\s+(?:tokens?|credits?)|extra\s+(?:tokens?|credits?)|额外/i);
+  const extraSlice = extraSplitIdx >= 0 ? text.slice(extraSplitIdx) : '';
+  if (extraSlice) {
+    const extraPctM = extraSlice.match(/(\d{1,3})\s*%/);
+    if (extraPctM) {
+      const ev = Number(extraPctM[1]);
+      if (ev >= 0 && ev <= 100) extraUsedPercent = ev;
+    }
+    const extraRemM = extraSlice.match(/\(\s*sisa\s+([\d.,]+\s*[KMB]?\s*token[s]?)\s*\)/i)
+      || extraSlice.match(/sisa\s+([\d.,]+\s*[KMB]?\s*token[s]?)/i)
+      || extraSlice.match(/\(\s*(?:remaining|sisa)\s+([\d.,]+\s*[KMB]?\s*token[s]?)\s*\)/i)
+      || extraSlice.match(/\(\s*([\d.,]+\s*[KMBG]?\s*token[s]?)\s+left\s*\)/i)
+      || extraSlice.match(/([\d.,]+\s*[KMBG]?\s*token[s]?)\s+left/i);
+    const remStr = extraRemM ? extraRemM[1].replace(/\s+/g, ' ').trim() : '';
+    if (extraUsedPercent !== null && remStr) {
+      additionalTokensText = `Token tambahan ${extraUsedPercent}% (sisa ${remStr})`;
+    } else if (remStr) {
+      additionalTokensText = `Token tambahan (sisa ${remStr})`;
+    } else if (extraUsedPercent !== null) {
+      additionalTokensText = `Token tambahan ${extraUsedPercent}%`;
+    }
+  }
 
   // Pola Indonesia halaman Usage Muse (bukti 12 Des 22:15 WIB):
   // "Paket gratis 86% digunakan" / "Batas mingguan diatur ulang pada 14 Des".
   // Kata kunci ada SETELAH % ("digunakan"), bukan sebelumnya — regex lama
   // (keyword sebelum %) tidak pernah cocok di sini.
-  const lines = rawText.split(/\n+/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
-  const usedRe = /(\d{1,3})\s*%\s*(digunakan|terpakai|used|remaining|tersisa)/i;
+  const mainRaw = (() => {
+    const idx = rawText.search(/token tambahan|additional\s+(?:tokens?|credits?)|extra\s+(?:tokens?|credits?)|额外/i);
+    return idx >= 0 ? rawText.slice(0, idx) : rawText;
+  })();
+  const mainText = mainRaw.replace(/\s+/g, ' ').trim();
+  const lines = mainRaw.split(/\r?\n+/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const usedRe = /(\d{1,3})\s*%\s*(digunakan|terpakai|used|remaining|tersisa|已用)/i;
   // Bagian "Token tambahan" BUKAN kuota utama — potong teks di kata itu,
   // jangan buang seluruh baris (teks rata satu baris mengandung keduanya).
-  const beforeExtra = (l) => String(l).split(/tambahan|additional|extra|add-on/i)[0];
+  const beforeExtra = (l) => String(l).split(/tambahan|additional|extra|add-on|额外/i)[0];
   // Di DOM asli, label & nilai sering di baris TERPISAH ("Paket gratis" /
   // "86% digunakan") — cek juga pasangan 2 baris berurutan.
   const windows = [];
@@ -191,7 +252,7 @@ function parseWebQuotaText(bodyText, provider = 'muse') {
   // 1) Utamakan baris paket utama ("Paket gratis", "Free plan", dsb).
   for (const w of windows) {
     const l = beforeExtra(w);
-    if (!/(paket|plan|gratis|free|mingguan|weekly)/i.test(l)) continue;
+    if (!/(paket|plan|gratis|free|mingguan|weekly|免费|付费)/i.test(l)) continue;
     const m = l.match(usedRe);
     if (m) { const v = Number(m[1]); if (v >= 0 && v <= 100) { pct = v; break; } }
   }
@@ -204,14 +265,14 @@ function parseWebQuotaText(bodyText, provider = 'muse') {
     }
   }
 
-  const m5 = text.match(/(?:5[\s-]?(?:hour|hr|h|jam)|session)[^.%]{0,40}?(\d{1,3})\s*%/i);
+  const m5 = mainText.match(/(?:5[\s-]?(?:hour|hr|h|jam)|session)[^.%]{0,40}?(\d{1,3})\s*%/i);
   if (m5) {
     const v = Number(m5[1]);
     if (v >= 0 && v <= 100) fiveHourPct = v;
   }
 
-  const mw = text.match(/(?:weekly|mingguan|7[\s-]?day)[^.%]{0,40}?(\d{1,3})\s*%/i)
-    || text.match(/(\d{1,3})\s*%\s*(?:of\s+)?(?:weekly|mingguan)/i);
+  const mw = mainText.match(/(?:weekly|mingguan|7[\s-]?day)[^.%]{0,40}?(\d{1,3})\s*%/i)
+    || mainText.match(/(\d{1,3})\s*%\s*(?:of\s+)?(?:weekly|mingguan)/i);
   if (mw && !/tambahan|additional|extra/i.test(mw[0])) {
     const v = Number(mw[1]);
     if (v >= 0 && v <= 100) weeklyPct = v;
@@ -220,14 +281,14 @@ function parseWebQuotaText(bodyText, provider = 'muse') {
   // Fallback lama (Inggris) — hanya kalau pola Indonesia di atas belum ketemu,
   // dan JANGAN pernah ambil angka dari baris "Token tambahan".
   if (pct === null && prov === 'claude') {
-    const m1 = text.match(/(?:weekly|mingguan|usage|limit|used|terpakai|remaining|tersisa)[^.%]{0,40}?(\d{1,3})\s*%/i)
-      || text.match(/(\d{1,3})\s*%\s*(?:used|remaining|terpakai|tersisa|of weekly|weekly)/i);
+    const m1 = mainText.match(/(?:weekly|mingguan|usage|limit|used|terpakai|remaining|tersisa)[^.%]{0,40}?(\d{1,3})\s*%/i)
+      || mainText.match(/(\d{1,3})\s*%\s*(?:used|remaining|terpakai|tersisa|of weekly|weekly)/i);
     if (m1 && !/tambahan|additional|extra/i.test(m1[0])) {
       const v = Number(m1[1]);
       if (v >= 0 && v <= 100) pct = v;
     }
   } else if (pct === null) {
-    const m = text.match(/(?:quota|kuota|usage|token|credit|kredit|limit|terpakai|tersisa)[^.%]{0,36}?(\d{1,3})\s*%/i);
+    const m = mainText.match(/(?:quota|kuota|usage|token|credit|kredit|limit|terpakai|tersisa)[^.%]{0,36}?(\d{1,3})\s*%/i);
     if (m && !/tambahan|additional|extra/i.test(m[0])) {
       const v = Number(m[1]);
       if (v >= 0 && v <= 100) pct = v;
@@ -237,23 +298,27 @@ function parseWebQuotaText(bodyText, provider = 'muse') {
   if (pct === null) pct = weeklyPct ?? fiveHourPct;
   // Kuota yang terbaca di halaman Usage Muse adalah batas MINGGUAN
   // ("Batas mingguan diatur ulang pada 14 Des") — samakan weeklyPct.
-  if (weeklyPct === null && pct !== null && /mingguan|weekly/i.test(text)) weeklyPct = pct;
+  if (weeklyPct === null && pct !== null && /mingguan|weekly|每周/i.test(mainText)) weeklyPct = pct;
 
-  // Reset Indonesia: "Batas mingguan diatur ulang pada 14 Des".
-  const mri = text.match(/(?:diatur ulang|direset|reset(?:s)?)\s+(?:pada|on|in|at)?\s*([0-9]{1,2}\s*[A-Za-zÀ-ÿ]{3,9}(?:\s+\d{2,4})?)/i);
+  // Reset Indonesia/Inggris: "Batas mingguan diatur ulang pada 14 Des" / "Weekly limit resets on Dec 16".
+  const mri = mainText.match(/(?:diatur ulang|direset|reset(?:s)?)\s+(?:pada|on|in|at)?\s*([0-9]{1,2}\s*[A-Za-zÀ-ÿ]{3,9}(?:\s+\d{2,4})?|[A-Za-zÀ-ÿ]{3,9}\s+[0-9]{1,2}(?:,?\s+\d{2,4})?)/i);
   if (mri) {
     resetText = 'Reset ' + mri[1].replace(/\s+/g, ' ').trim();
     if (!weeklyReset) weeklyReset = mri[1].replace(/\s+/g, ' ').trim();
   } else {
-    const mr = text.match(/(?:resets?|reset)\s+(?:in\s+|at\s+|on\s+)?([A-Za-z0-9:., ]{2,28})/i);
+    const mr = mainText.match(/(?:resets?|reset)\s+(?:in\s+|at\s+|on\s+)?([A-Za-z0-9:., ]{2,28})/i);
     if (mr) resetText = 'Reset ' + mr[1].trim();
   }
-  const mr5 = text.match(/(?:5[\s-]?(?:hour|hr|h|jam)|session)[^.]{0,50}?(?:resets?|reset)\s+(?:in\s+|at\s+)?([A-Za-z0-9:., ]{2,20})/i);
+  const mr5 = mainText.match(/(?:5[\s-]?(?:hour|hr|h|jam)|session)[^.]{0,50}?(?:resets?|reset)\s+(?:in\s+|at\s+)?([A-Za-z0-9:., ]{2,20})/i);
   if (mr5) fiveHourReset = mr5[1].trim();
-  const mrw = text.match(/(?:weekly|mingguan)[^.]{0,50}?(?:resets?|reset)\s+(?:in\s+|at\s+|on\s+)?([A-Za-z0-9:., ]{2,24})/i);
+  const mrw = mainText.match(/(?:weekly|mingguan)[^.]{0,50}?(?:resets?|reset)\s+(?:in\s+|at\s+|on\s+)?([A-Za-z0-9:., ]{2,24})/i);
   if (mrw) weeklyReset = mrw[1].trim();
 
-  return { pct, fiveHourPct, weeklyPct, resetText, fiveHourReset, weeklyReset, additionalTokensText };
+  return {
+    pct, fiveHourPct, weeklyPct,
+    resetText, fiveHourReset, weeklyReset,
+    additionalTokensText, extraUsedPercent,
+  };
 }
 
 function nextWindowResetTs(windowMs, now = Date.now()) {
@@ -356,6 +421,7 @@ function getAccountQuotaSummary(account, now = Date.now()) {
         : primaryPct >= 75 ? 'Warning'
           : 'Healthy';
 
+    const resetShort = resetEst.replace(/^Reset\s+/i, '');
     return {
       state: stale ? 'stale' : 'known',
       health,
@@ -363,9 +429,13 @@ function getAccountQuotaSummary(account, now = Date.now()) {
       sub: stale ? (ageLabel || 'basi') : (resetEst || q.statusText || 'terbaca'),
       usedPct: primaryPct,
       fiveHourPct,
-      fiveHourReset: q.fiveHourReset || resetEst || '?',
+      fiveHourReset: q.fiveHourReset || resetShort || '?',
       weeklyPct,
-      weeklyReset: q.weeklyReset || resetEst || '?',
+      weeklyReset: q.weeklyReset || resetShort || '?',
+      additionalTokensText: typeof q.additionalTokensText === 'string' ? q.additionalTokensText : '',
+      extraUsedPercent: typeof q.extraUsedPercent === 'number' ? q.extraUsedPercent : null,
+      topupBalance: typeof q.topupBalance === 'number' ? q.topupBalance : null,
+      topupTotal: typeof q.topupTotal === 'number' ? q.topupTotal : null,
       stale,
       staleLabel: ageLabel,
       seenAt,
@@ -384,6 +454,10 @@ function getAccountQuotaSummary(account, now = Date.now()) {
     fiveHourReset: '?',
     weeklyPct: null,
     weeklyReset: '?',
+    additionalTokensText: typeof q.additionalTokensText === 'string' ? q.additionalTokensText : '',
+    extraUsedPercent: typeof q.extraUsedPercent === 'number' ? q.extraUsedPercent : null,
+    topupBalance: typeof q.topupBalance === 'number' ? q.topupBalance : null,
+    topupTotal: typeof q.topupTotal === 'number' ? q.topupTotal : null,
     stale: false,
     staleLabel: '',
     seenAt: null,
@@ -946,13 +1020,55 @@ function selectQuotaFromScrapes(scrapes, provider = 'muse') {
 // dashboard & monitor ikut berubah tanpa refresh manual, karena renderer
 // me-render ulang dashboard di setiap state push (app.js onState).
 const USAGE_API_URL_RE = /\/(subscription|usage|billing|quota|limits|plan)(\/|$|\?|#)/i;
-const USAGE_API_EXCLUDE_RE = /\/(chat|completions?|messages?|stream|generate|threads?\/[^/]+\/messages)/i;
+const USAGE_API_EXCLUDE_RE = /\/(api\/chat|completions?|messages?|stream|generate|threads?\/[^/]+\/messages)(\/|$|\?|#)/i;
 
 function looksLikeUsageApiUrl(url) {
   const u = String(url || '');
   if (!u) return false;
   if (USAGE_API_EXCLUDE_RE.test(u)) return false;
   return USAGE_API_URL_RE.test(u);
+}
+
+// Next.js App Router (muse.ai): server action `fetchSubscriptionAction` dikirim
+// sebagai POST ke URL halaman itu sendiri (mis. https://muse.ai/ atau /settings)
+// dengan header `Next-Action` dan/atau respons `text/x-component`, sementara
+// RSC flight memakai query `?_rsc=`. Gate lama hanya mencocokkan path
+// `/usage|/subscription` sehingga POST server action tidak pernah tertangkap.
+function looksLikeRscOrServerAction(details) {
+  if (!details || typeof details !== 'object') return false;
+  const url = String(details.url || '');
+  if (!url || USAGE_API_EXCLUDE_RE.test(url)) return false;
+  if (/[?&]_rsc=/.test(url)) return true;
+  const hasHeader = (hdrs, name, valRe) => {
+    if (!hdrs || typeof hdrs !== 'object') return false;
+    for (const k of Object.keys(hdrs)) {
+      if (k.toLowerCase() !== name) continue;
+      const v = Array.isArray(hdrs[k]) ? hdrs[k].join(', ') : String(hdrs[k] || '');
+      if (!valRe || valRe.test(v)) return true;
+    }
+    return false;
+  };
+  if (hasHeader(details.requestHeaders, 'next-action')) return true;
+  if (hasHeader(details.responseHeaders, 'content-type', /text\/x-component/i)) return true;
+  if (hasHeader(details.responseHeaders, 'x-action-revalidated')) return true;
+  if (String(details.method || '').toUpperCase() === 'POST') {
+    try {
+      const u = new URL(url);
+      const p = u.pathname || '/';
+      if (p === '/' || /^\/(settings|account|billing|c\/[^/]+|chat\/[^/]+)\/?$/i.test(p)) {
+        return true;
+      }
+    } catch (_) {}
+  }
+  return false;
+}
+
+function looksLikeUsageNetworkEvent(details) {
+  if (!details || typeof details !== 'object') return false;
+  if (details.resourceType && details.resourceType !== 'xhr' && details.resourceType !== 'fetch') return false;
+  const url = String(details.url || '');
+  if (!url || USAGE_API_EXCLUDE_RE.test(url)) return false;
+  return looksLikeUsageApiUrl(url) || looksLikeRscOrServerAction(details);
 }
 
 const ID_MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -990,6 +1106,8 @@ function pickPctFromObj(obj) {
     obj.percentageUsed ?? obj.percentage_used ?? obj.pct ?? obj.percent,
   );
   if (direct !== null) return direct;
+  const qs = String(obj.quotaStatus || obj.quota_status || '').toUpperCase();
+  if (qs === 'DEPLETED') return 100;
   return pickUsedLimit(obj);
 }
 
@@ -1002,10 +1120,170 @@ function pickResetText(obj) {
     return 'Reset ' + (asDate || raw.trim().slice(0, 40));
   }
   if (typeof raw === 'number' && raw > 0) {
-    const asDate = formatResetId(raw);
+    const ms = raw > 100000000000 ? raw : raw * 1000;
+    const asDate = formatResetId(ms);
     return asDate ? 'Reset ' + asDate : '';
   }
   return '';
+}
+
+function formatTopupSummary({ label, valueLabel, balance, total, usedPercent }) {
+  const lab = (typeof label === 'string' && label.trim()) || 'Token tambahan';
+  let pct = typeof usedPercent === 'number' && Number.isFinite(usedPercent)
+    ? Math.max(0, Math.min(100, Math.round(usedPercent))) : null;
+  if (pct === null && typeof total === 'number' && total > 0 && typeof balance === 'number') {
+    pct = Math.max(0, Math.min(100, Math.round(((total - balance) / total) * 100)));
+  }
+  const val = typeof valueLabel === 'string' ? valueLabel.trim() : '';
+  if (pct === null && val) {
+    const mp = val.match(/(\d{1,3})\s*%/);
+    if (mp) pct = Math.max(0, Math.min(100, parseInt(mp[1], 10)));
+  }
+  const balFmt = typeof balance === 'number' && Number.isFinite(balance) && balance >= 0
+    ? formatTopupTokens(balance) : '';
+  let text = '';
+  if (val) {
+    if (balFmt && balance >= 1000 && !/sisa|left|remaining|token/i.test(val)) {
+      text = `${lab} ${val} (sisa ${balFmt})`;
+    } else if (/^\d{1,3}\s*%/.test(val)) {
+      text = `${lab} ${val}`;
+    } else if (val.toLowerCase().startsWith(lab.toLowerCase())) {
+      text = val;
+    } else {
+      text = `${lab}: ${val}`;
+    }
+  } else if (balFmt) {
+    text = pct !== null ? `${lab} ${pct}% (sisa ${balFmt})` : `${lab} (sisa ${balFmt})`;
+  } else if (pct !== null) {
+    text = `${lab} ${pct}%`;
+  }
+  return { text, extraUsedPercent: pct };
+}
+
+// Ekstrak objek yang mengandung `subscription.usage` dari teks bebas
+// (JSON mentah, RSC flight `1:{...}`, `self.__next_f.push([1,"..."])`,
+// maupun inline <script> JS yang mencampur kode + JSON).
+function extractBalancedJsonAt(str, openIdx) {
+  if (openIdx < 0 || str[openIdx] !== '{') return null;
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  const maxEnd = Math.min(str.length, openIdx + 250000);
+  for (let i = openIdx; i < maxEnd; i++) {
+    const ch = str[i];
+    if (inStr) {
+      if (esc) { esc = false; continue; }
+      if (ch === '\\') { esc = true; continue; }
+      if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') { inStr = true; continue; }
+    if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) return str.slice(openIdx, i + 1);
+    }
+  }
+  return null;
+}
+
+function extractEmbeddedQuotaFromText(txt, depth = 0) {
+  if (typeof txt !== 'string' || !txt || txt.length > 800000 || depth > 2) return null;
+  const MARK = /percentUsed|percent_used|quotaStatus|quota_status|usageRowValueLabel|usage_row_value_label|topupBalance|topup_balance/i;
+  if (!MARK.test(txt)) return null;
+
+  // 1) JSON utuh
+  try {
+    const o = JSON.parse(txt);
+    if (o && typeof o === 'object') {
+      const f = findSubscriptionUsage(o);
+      if (f) return f;
+    }
+  } catch (_) {}
+
+  // 2) Baris RSC flight (`1:{...}` / `a:["$",...]`)
+  const lines = txt.split(/\r?\n/);
+  for (let i = 0; i < lines.length && i < 600; i++) {
+    const line = lines[i];
+    if (!MARK.test(line)) continue;
+    const idx = line.indexOf(':');
+    if (idx > 0 && idx < 20) {
+      const rest = line.slice(idx + 1).trim();
+      if (rest.startsWith('{') || rest.startsWith('[')) {
+        try {
+          const o = JSON.parse(rest);
+          const f = findSubscriptionUsage(o);
+          if (f) return f;
+        } catch (_) {}
+      }
+    }
+  }
+
+  // 3) Next.js App Router: self.__next_f.push([1, "...escaped JSON..."])
+  if (depth === 0 && /\\"/.test(txt)) {
+    const pushRe = /__next_f\.push\(\s*\[\s*\d+\s*,\s*"((?:[^"\\]|\\.)*)"\s*\]\s*\)/g;
+    let pm;
+    while ((pm = pushRe.exec(txt)) !== null) {
+      if (!MARK.test(pm[1])) continue;
+      try {
+        const decoded = JSON.parse('"' + pm[1] + '"');
+        const found = extractEmbeddedQuotaFromText(decoded, depth + 1);
+        if (found) return found;
+      } catch (_) {}
+    }
+    // Fallback umum: unescape string ter-escape (mis. inline JS string)
+    try {
+      const unescaped = txt.replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+      if (unescaped !== txt) {
+        const found = extractEmbeddedQuotaFromText(unescaped, depth + 1);
+        if (found) return found;
+      }
+    } catch (_) {}
+  }
+
+  // 4) Balanced brace extraction di sekitar marker `percentUsed`/`quotaStatus`
+  const markerRe = /"(?:percentUsed|percent_used|quotaStatus|quota_status)"\s*:/g;
+  let mm;
+  let best = null;
+  while ((mm = markerRe.exec(txt)) !== null) {
+    const opens = [];
+    let scanDepth = 0;
+    let inStr = false;
+    for (let i = mm.index - 1; i >= Math.max(0, mm.index - 40000); i--) {
+      const ch = txt[i];
+      if (ch === '"' && txt[i - 1] !== '\\') { inStr = !inStr; continue; }
+      if (inStr) continue;
+      if (ch === '}') scanDepth++;
+      else if (ch === '{') {
+        if (scanDepth === 0) {
+          opens.push(i);
+          if (opens.length >= 4) break;
+        } else {
+          scanDepth--;
+        }
+      }
+    }
+    // Coba dari kurung terluar dulu supaya field sibling (`topupBalance`,
+    // `usageRowValueLabel`, `subscription`) ikut terbawa utuh.
+    for (let k = opens.length - 1; k >= 0; k--) {
+      const slice = extractBalancedJsonAt(txt, opens[k]);
+      if (!slice) continue;
+      try {
+        const parsed = JSON.parse(slice);
+        const found = findSubscriptionUsage(parsed);
+        if (found) {
+          const s = (found.subscription && typeof found.subscription === 'object') ? found.subscription : found;
+          if (s.topupBalance != null || s.topup_balance != null || s.topupTotal != null || found.subscription) {
+            return found;
+          }
+          if (!best) best = found;
+        }
+      } catch (_) {}
+    }
+    if (best) return best;
+  }
+
+  return best;
 }
 
 // Parse payload JSON endpoint usage/subscription — bentuknya belum tentu
@@ -1014,12 +1292,25 @@ function pickResetText(obj) {
 // langsung (satu pipeline, satu sumber kebenaran untuk sidebar/chat bar/
 // dashboard/monitor).
 function parseUsageJson(data) {
-  const empty = { pct: null, fiveHourPct: null, weeklyPct: null, resetText: '', fiveHourReset: '', weeklyReset: '', additionalTokensText: '' };
+  const empty = {
+    pct: null, fiveHourPct: null, weeklyPct: null,
+    resetText: '', fiveHourReset: '', weeklyReset: '',
+    additionalTokensText: '', extraUsedPercent: null,
+    topupBalance: null, topupTotal: null,
+  };
   let obj = data;
   if (typeof obj === 'string') {
-    try { obj = JSON.parse(obj); } catch (_) { return empty; }
+    try { obj = JSON.parse(obj); } catch (_) {
+      obj = extractEmbeddedQuotaFromText(obj);
+    }
   }
   if (!obj || typeof obj !== 'object') return empty;
+  // Jika objek bersarang (mis. hasil RSC / Next.js props), gali node
+  // subscription.usage-nya dulu.
+  const nested = (!obj.subscription && !obj.usage && !obj.fiveHour && !obj.weekly && pickPctFromObj(obj) === null)
+    ? findSubscriptionUsage(obj) : null;
+  if (nested && typeof nested === 'object') obj = nested;
+
   const sub = obj.subscription && typeof obj.subscription === 'object' ? obj.subscription : null;
   const usage = obj.usage && typeof obj.usage === 'object' ? obj.usage : null;
   const subUsage = sub && sub.usage && typeof sub.usage === 'object' ? sub.usage : null;
@@ -1029,6 +1320,7 @@ function parseUsageJson(data) {
   out.pct = pickPctFromObj(main);
   // Jendela 5-jam & mingguan kalau payload memisahkannya.
   const five = (main && (main.fiveHour || main.five_hour || main.session || main.sessionUsage || main.session_usage))
+    || (sub && (sub.fiveHour || sub.five_hour || sub.sessionUsage))
     || (obj.fiveHour || obj.sessionUsage);
   if (five && typeof five === 'object') {
     out.fiveHourPct = pickPctFromObj(five);
@@ -1036,6 +1328,7 @@ function parseUsageJson(data) {
     if (r5) out.fiveHourReset = r5.replace(/^Reset\s+/, '');
   }
   const weekly = (main && (main.weekly || main.weeklyUsage || main.weekly_usage || main.sevenDay || main.seven_day))
+    || (sub && (sub.weekly || sub.weeklyUsage))
     || (obj.weekly || obj.weeklyUsage);
   if (weekly && typeof weekly === 'object') {
     out.weeklyPct = pickPctFromObj(weekly);
@@ -1046,17 +1339,458 @@ function parseUsageJson(data) {
   if (out.weeklyPct === null && out.pct !== null) out.weeklyPct = out.pct;
   out.resetText = pickResetText(main) || pickResetText(sub) || pickResetText(obj);
   if (!out.weeklyReset && out.resetText) out.weeklyReset = out.resetText.replace(/^Reset\s+/, '');
-  const extra = main.additionalTokens || main.additional_tokens || obj.additionalTokens;
+
+  const extra = main.additionalTokens || main.additional_tokens || (sub && (sub.additionalTokens || sub.additional_tokens)) || obj.additionalTokens;
   if (extra && typeof extra === 'object') {
-    const rem = extra.remaining ?? extra.remainingTokens ?? extra.left;
-    if (rem !== undefined && rem !== null) out.additionalTokensText = 'sisa ' + String(rem);
+    const rem = extra.remaining ?? extra.remainingTokens ?? extra.left ?? extra.balance;
+    const tot = extra.total ?? extra.limit ?? extra.totalTokens;
+    if (typeof rem === 'number') {
+      out.topupBalance = rem;
+      if (typeof tot === 'number') out.topupTotal = tot;
+      const fmt = formatTopupSummary({ label: extra.label || 'Token tambahan', balance: rem, total: tot });
+      out.additionalTokensText = fmt.text;
+      out.extraUsedPercent = fmt.extraUsedPercent;
+    } else if (rem !== undefined && rem !== null) {
+      out.additionalTokensText = 'Token tambahan (sisa ' + String(rem) + ')';
+    }
+  }
+  // Token tambahan juga bisa duduk di level subscription (bukan bersarang
+  // di additionalTokens) — bentuk payload muse.ai asli; format menjadi
+  // "Token tambahan 0% (sisa 50 M token)" dan selalu pertahankan walau pct=100.
+  if (!out.additionalTokensText) {
+    const src = sub || main || obj;
+    const tb = (sub && (sub.topupBalance ?? sub.topup_balance))
+      ?? (main && (main.topupBalance ?? main.topup_balance))
+      ?? (obj && (obj.topupBalance ?? obj.topup_balance));
+    const tt = (sub && (sub.topupTotal ?? sub.topup_total))
+      ?? (main && (main.topupTotal ?? main.topup_total))
+      ?? (obj && (obj.topupTotal ?? obj.topup_total));
+    const tv = (src && (src.topupRowValueLabel ?? src.topup_row_value_label))
+      ?? (obj && (obj.topupRowValueLabel ?? obj.topup_row_value_label)) ?? '';
+    const tl = (src && (src.topupRowLabel ?? src.topup_row_label))
+      ?? (obj && (obj.topupRowLabel ?? obj.topup_row_label)) ?? 'Token tambahan';
+    if (typeof tb === 'number') out.topupBalance = tb;
+    if (typeof tt === 'number') out.topupTotal = tt;
+    if (typeof tb === 'number' || (typeof tt === 'number' && tt > 0) || (typeof tv === 'string' && tv.trim())) {
+      const fmt = formatTopupSummary({ label: tl, valueLabel: tv, balance: tb, total: tt });
+      out.additionalTokensText = fmt.text;
+      out.extraUsedPercent = fmt.extraUsedPercent;
+    }
   }
   return out;
 }
 
-// Debounce pemicu refresh dari aktivitas jaringan: respons usage bisa
-// datang beruntun (polling SPA) — jangan scrape halaman Usage tiap detik.
-// Pertama kali selalu boleh; sesudahnya minimal minIntervalMs (default 15 dtk).
+// Parse respons RSC / JSON dari POST server action `fetchSubscriptionAction`
+// (adopsi parse_muse_subscription_response ldjx7, Apache-2.0).
+function parseRscSubscriptionResponse(bodyText) {
+  if (typeof bodyText !== 'string' || !bodyText.trim()) return null;
+  const node = extractEmbeddedQuotaFromText(bodyText);
+  if (node) {
+    const parsed = parseUsageJson(node);
+    if (parsed && typeof parsed.pct === 'number') return parsed;
+    const mapped = mapSubscriptionUsage(node);
+    if (mapped) {
+      const q = subscriptionDetailToQuota(mapped);
+      if (q && typeof q.pct === 'number') return q;
+    }
+  }
+  const direct = parseUsageJson(bodyText);
+  if (direct && typeof direct.pct === 'number') return direct;
+  return null;
+}
+
+// ---------- Discovery & Direct POST fetchSubscriptionAction (ldjx7, Apache-2.0) ----------
+// Dari main process (tanpa perlu webview / hidden view): temukan action ID
+// `fetchSubscriptionAction` di bundle JS `/_next/static/*.js` (maks 12 file)
+// dan POST langsung ke origin dengan cookie sesi akun.
+function extractActionIdFromBundle(jsText) {
+  if (typeof jsText !== 'string' || !jsText) return '';
+  const needle = 'fetchSubscriptionAction';
+  let pos = 0;
+  while ((pos = jsText.indexOf(needle, pos)) !== -1) {
+    const winStart = Math.max(0, pos - 320);
+    const winEnd = Math.min(jsText.length, pos + needle.length + 320);
+    const slice = jsText.slice(winStart, winEnd);
+    const re = /["']([0-9a-f]{32,64})["']/gi;
+    let m;
+    let bestId = '';
+    let bestDist = Infinity;
+    const relNeedle = pos - winStart;
+    while ((m = re.exec(slice)) !== null) {
+      const dist = Math.abs(m.index - relNeedle);
+      if (dist < bestDist) { bestDist = dist; bestId = m[1]; }
+    }
+    if (bestId) return bestId;
+    pos += needle.length;
+  }
+  return '';
+}
+
+function extractNextScriptUrls(htmlText, origin = 'https://muse.ai', maxCount = 12) {
+  if (typeof htmlText !== 'string' || !htmlText) return [];
+  const base = String(origin || 'https://muse.ai').replace(/\/+$/, '');
+  const re = /(?:src|href)=["']([^"']*\/_next\/static\/[^"'\s<>]+\.js(?:\?[^"'\s<>]*)?)["']/gi;
+  const seen = new Set();
+  const urls = [];
+  let m;
+  while ((m = re.exec(htmlText)) !== null) {
+    let raw = m[1];
+    if (raw.startsWith('//')) raw = 'https:' + raw;
+    else if (raw.startsWith('/')) raw = base + raw;
+    if (!seen.has(raw)) { seen.add(raw); urls.push(raw); }
+  }
+  // Utamakan chunk app/layout/settings/page (lebih sering memuat server action)
+  urls.sort((a, b) => {
+    const score = (u) => (/settings|subscription|usage|layout|page|app/i.test(u) ? 0 : 1);
+    return score(a) - score(b);
+  });
+  return urls.slice(0, Math.max(1, maxCount));
+}
+
+async function fetchSubscriptionActionDirect({
+  origin = 'https://muse.ai',
+  cookieHeader = '',
+  actionId = '',
+  fetchFn = globalThis.fetch,
+  timeoutMs = 10000,
+} = {}) {
+  const base = String(origin || 'https://muse.ai').replace(/\/+$/, '');
+  if (typeof fetchFn !== 'function') {
+    return { ok: false, parsed: null, actionId: actionId || '', source: 'none', error: 'fetch tidak tersedia' };
+  }
+  const withTimeout = async (url, init = {}) => {
+    const ac = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ac ? setTimeout(() => { try { ac.abort(); } catch (_) {} }, timeoutMs) : null;
+    try {
+      return await fetchFn(url, ac ? { ...init, signal: ac.signal } : init);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+  const postAction = async (id) => {
+    if (!id) return { ok: false, parsed: null, status: 0 };
+    const headers = {
+      accept: 'text/x-component',
+      'content-type': 'text/plain;charset=UTF-8',
+      'next-action': id,
+      'next-router-state-tree': '%5B%22%22%2C%7B%22children%22%3A%5B%22__PAGE__%22%2C%7B%7D%5D%7D%2Cnull%2Cnull%2Ctrue%5D',
+      origin: base,
+      referer: `${base}/`,
+    };
+    if (cookieHeader) headers.cookie = cookieHeader;
+    const resp = await withTimeout(`${base}/`, { method: 'POST', headers, body: '[]' });
+    const text = await resp.text();
+    const parsed = parseRscSubscriptionResponse(text);
+    return { ok: !!(parsed && typeof parsed.pct === 'number'), parsed, status: resp.status || 0, rawLen: text.length };
+  };
+
+  // 1) Coba action ID yang sudah diketahui/di-cache dulu.
+  if (actionId) {
+    try {
+      const r1 = await postAction(actionId);
+      if (r1.ok) {
+        return { ok: true, parsed: r1.parsed, actionId, source: 'server-action', error: '' };
+      }
+    } catch (_) {}
+  }
+
+  // 2) Discovery: ambil HTML halaman utama dengan cookie sesi ->
+  //    (bonus) cek dulu kalau subscription.usage sudah tertanam di HTML SSR,
+  //    kalau belum, scan maks 12 bundle /_next/static/*.js untuk cari action ID.
+  let html = '';
+  try {
+    const hdrs = { accept: 'text/html,application/xhtml+xml' };
+    if (cookieHeader) hdrs.cookie = cookieHeader;
+    const pageResp = await withTimeout(`${base}/`, { method: 'GET', headers: hdrs });
+    if (pageResp && pageResp.ok) html = await pageResp.text();
+  } catch (e) {
+    return { ok: false, parsed: null, actionId: actionId || '', source: 'none', error: String((e && e.message) || e) };
+  }
+
+  if (html) {
+    const fromHtml = parseRscSubscriptionResponse(html);
+    if (fromHtml && typeof fromHtml.pct === 'number') {
+      return { ok: true, parsed: fromHtml, actionId: actionId || '', source: 'ssr-html', error: '' };
+    }
+    const bundleUrls = extractNextScriptUrls(html, base, 12);
+    let discoveredId = '';
+    for (const bu of bundleUrls) {
+      try {
+        const hdrs = {};
+        if (cookieHeader) hdrs.cookie = cookieHeader;
+        const br = await withTimeout(bu, { method: 'GET', headers: hdrs });
+        if (!br || !br.ok) continue;
+        const js = await br.text();
+        const found = extractActionIdFromBundle(js);
+        if (found) { discoveredId = found; break; }
+      } catch (_) {}
+    }
+    if (discoveredId && discoveredId !== actionId) {
+      try {
+        const r2 = await postAction(discoveredId);
+        if (r2.ok) {
+          return { ok: true, parsed: r2.parsed, actionId: discoveredId, source: 'server-action-discovered', error: '' };
+        }
+        return { ok: false, parsed: null, actionId: discoveredId, source: 'server-action-empty', error: `POST server action status ${r2.status} tanpa subscription.usage` };
+      } catch (e) {
+        return { ok: false, parsed: null, actionId: discoveredId, source: 'server-action-error', error: String((e && e.message) || e) };
+      }
+    }
+  }
+
+  return { ok: false, parsed: null, actionId: actionId || '', source: 'none', error: 'action ID fetchSubscriptionAction tidak ditemukan' };
+}
+
+// ---------- Fallback muse2api (MIT): buka dialog Usage dengan klik ----------
+// Di slot web yang sudah terbuka (TANPA navigasi ke /settings), klik menu akun
+// / Settings -> Usage, tunggu teks dialog Usage muncul, ambil innerText panel
+// (utuh per baris agar parseWebQuotaText bisa memotong Usage -> Language),
+// lalu tutup kembali dialog agar chat tidak terganggu.
+function openUsageDialogAndScrapeScript() {
+  return `(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const shown = (el) => {
+      if (!el || el.disabled) return false;
+      try {
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      } catch (_) { return false; }
+    };
+    const norm = (s) => String(s || '').replace(/\\s+/g, ' ').trim();
+    const labelOf = (el) => norm(el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || el.textContent);
+    const clickables = (root = document) => [...root.querySelectorAll('button, a, [role="button"], [role="menuitem"], [role="tab"], [role="option"]')].filter(shown);
+
+    const readDialog = () => {
+      const dialogs = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], dialog[open]')].filter(shown);
+      for (const d of dialogs) {
+        const t = String(d.innerText || '');
+        const hasQuotaValue = /\\d{1,3}\\s*%\\s*(digunakan|terpakai|used|remaining|tersisa|已用)/i.test(t)
+          || (/(paket\\s+(?:gratis|berbayar|dasar)|free\\s+plan|paid\\s+plan|weekly\\s+limit|batas\\s+mingguan|token\\s+tambahan|additional\\s+tokens?)/i.test(t) && /\\d{1,3}\\s*%/.test(t));
+        if (hasQuotaValue) return { dialog: d, text: t };
+      }
+      return null;
+    };
+
+    const existing = readDialog();
+    if (existing) {
+      return { ok: true, openedByScript: false, url: String(location.href || ''), text: existing.text.slice(0, 16000) };
+    }
+
+    let openedByScript = false;
+    const clickMatch = (re, root = document) => {
+      const els = clickables(root).filter((e) => {
+        const l = labelOf(e);
+        return l.length > 0 && l.length < 60 && re.test(l);
+      });
+      if (!els.length) return false;
+      els[0].click();
+      return true;
+    };
+
+    // Langkah 1: klik tombol Usage/Settings langsung, atau menu akun/profil dulu.
+    const USAGE_RE = /^(usage|penggunaan|用量|使用量)$/i;
+    const SETTINGS_RE = /^(settings|pengaturan|setelan|设置|設定|preferences)$/i;
+    const ACCOUNT_RE = /(account|akun|profile|profil|settings|pengaturan|menu|user|free plan|paket gratis)/i;
+
+    if (clickMatch(USAGE_RE) || clickMatch(SETTINGS_RE)) {
+      openedByScript = true;
+      await sleep(450);
+    } else {
+      const triggers = [
+        ...document.querySelectorAll('[data-testid*="profile" i], [data-testid*="account" i], [data-testid*="user" i], [data-testid*="settings" i], [aria-label*="account" i], [aria-label*="profile" i], [aria-label*="settings" i], [aria-label*="pengaturan" i]'),
+        ...clickables().filter((e) => {
+          const l = labelOf(e);
+          return l.length > 0 && l.length < 48 && ACCOUNT_RE.test(l);
+        }),
+      ].filter(shown);
+      if (triggers.length) {
+        triggers[0].click();
+        openedByScript = true;
+        await sleep(350);
+        const menu = document.querySelector('[role="menu"], [role="listbox"]') || document;
+        if (clickMatch(USAGE_RE, menu) || clickMatch(SETTINGS_RE, menu)) {
+          await sleep(450);
+        }
+      }
+    }
+
+    // Langkah 2: jika dialog Settings terbuka tapi tab Usage belum aktif, klik tab Usage.
+    let hit = readDialog();
+    if (!hit) {
+      const dlg = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], dialog[open]')].filter(shown)[0];
+      if (dlg) {
+        clickMatch(USAGE_RE, dlg) || clickMatch(/^(general|umum)$/i, dlg);
+        for (let i = 0; i < 8; i++) {
+          await sleep(300);
+          hit = readDialog();
+          if (hit) break;
+        }
+      }
+    }
+
+    const outText = hit ? hit.text.slice(0, 16000) : '';
+
+    // Langkah 3: tutup kembali dialog yang kita buka agar chat tidak terganggu.
+    if (openedByScript) {
+      try {
+        const dlg = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], dialog[open]')].filter(shown)[0];
+        if (dlg) {
+          const closeBtn = clickables(dlg).find((e) => /^(close|tutup|×|x|✕)$/i.test(labelOf(e)) || /close|tutup/i.test(e.getAttribute('aria-label') || ''));
+          if (closeBtn) closeBtn.click();
+          else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+        } else {
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+        }
+      } catch (_) {}
+    }
+
+    return { ok: !!outText, openedByScript, url: String(location.href || ''), text: outText };
+  })()`;
+}
+
+// ---------- Scan JSON subscription.usage yang tertanam di dokumen ----------
+// muse.ai mengirim subscription.usage tidak hanya lewat fetch/XHR (yang
+// ditangkap wrapper quotaInterceptScript), tapi juga tertanam di payload
+// awal dokumen (Next.js App Router `self.__next_f`, `window.__NEXT_DATA__`,
+// RSC flight, atau inline <script>). scanEmbeddedQuotaScript() dijalankan
+// pada dom-ready & did-finish-load dan mengembalikan objek subscription.usage
+// agar main process bisa parseUsageJson(). Mengembalikan null kalau tidak ada.
+function scanEmbeddedQuotaScript() {
+  return `(() => {
+    try {
+      const MARK = /percentUsed|percent_used|quotaStatus|quota_status|usageRowValueLabel|usage_row_value_label|topupBalance|topup_balance/i;
+      const SKIP = new Set(['messages','message','conversation','conversations','turns','history','content','contents','prompt','prompts','choices','parts','integrations','integration','connectors','connector','connected_accounts','connectedAccounts','linked_accounts','linkedAccounts','mailboxes','mailbox','gmail','smtp','imap','connections','connection','apps','tools','plugins','mcp','mcp_servers','mcpServers','channels','channel','webhooks','recipients','senders','emails']);
+      const findUsage = (obj, depth) => {
+        if (!obj || typeof obj !== 'object' || depth > 10) return null;
+        if (Array.isArray(obj)) { for (let i = 0; i < obj.length && i < 30; i++) { const f = findUsage(obj[i], depth + 1); if (f) return f; } return null; }
+        const hasU = (n) => n && typeof n === 'object' && ('state' in n || 'percentUsed' in n || 'percent_used' in n || 'quotaStatus' in n || 'quota_status' in n);
+        if (obj.subscription && typeof obj.subscription === 'object' && hasU(obj.subscription.usage)) return obj;
+        if (hasU(obj.usage)) return obj;
+        const keys = Object.keys(obj);
+        for (let i = 0; i < keys.length && i < 40; i++) {
+          const k = keys[i];
+          if (SKIP.has(k)) continue;
+          const v = obj[k];
+          if (v && typeof v === 'object') { const f = findUsage(v, depth + 1); if (f) return f; }
+        }
+        return null;
+      };
+      const extractAt = (str, openIdx) => {
+        if (openIdx < 0 || str[openIdx] !== '{') return null;
+        let depth = 0, inStr = false, esc = false;
+        const maxEnd = Math.min(str.length, openIdx + 200000);
+        for (let i = openIdx; i < maxEnd; i++) {
+          const ch = str[i];
+          if (inStr) { if (esc) { esc = false; continue; } if (ch === '\\\\') { esc = true; continue; } if (ch === '"') inStr = false; continue; }
+          if (ch === '"') { inStr = true; continue; }
+          if (ch === '{') depth++;
+          else if (ch === '}') { depth--; if (depth === 0) return str.slice(openIdx, i + 1); }
+        }
+        return null;
+      };
+      const tryParse = (txt, depth) => {
+        if (typeof txt !== 'string' || !txt || txt.length > 800000 || depth > 2) return null;
+        if (!MARK.test(txt)) return null;
+        try { const o = JSON.parse(txt); const f = findUsage(o, 0); if (f) return f; } catch (_) {}
+        const lines = txt.split(/\\r?\\n/);
+        for (let i = 0; i < lines.length && i < 500; i++) {
+          const l = lines[i];
+          if (!MARK.test(l)) continue;
+          const idx = l.indexOf(':');
+          if (idx > 0 && idx < 20) {
+            const rest = l.slice(idx + 1).trim();
+            if (rest.startsWith('{') || rest.startsWith('[')) {
+              try { const o = JSON.parse(rest); const f = findUsage(o, 0); if (f) return f; } catch (_) {}
+            }
+          }
+        }
+        if (depth === 0 && /\\\\"/.test(txt)) {
+          const re = /__next_f\\.push\\(\\s*\\[\\s*\\d+\\s*,\\s*"((?:[^"\\\\]|\\\\.)*)"\\s*\\]\\s*\\)/g;
+          let m;
+          while ((m = re.exec(txt)) !== null) {
+            if (!MARK.test(m[1])) continue;
+            try { const dec = JSON.parse('"' + m[1] + '"'); const f = tryParse(dec, depth + 1); if (f) return f; } catch (_) {}
+          }
+          try { const unesc = txt.replace(/\\\\"/g, '"').replace(/\\\\\\\\/g, '\\\\'); if (unesc !== txt) { const f = tryParse(unesc, depth + 1); if (f) return f; } } catch (_) {}
+        }
+        const mre = /"(?:percentUsed|percent_used|quotaStatus|quota_status)"\\s*:/g;
+        let mm, best = null;
+        while ((mm = mre.exec(txt)) !== null) {
+          const opens = [];
+          let sd = 0, inS = false;
+          for (let i = mm.index - 1; i >= Math.max(0, mm.index - 40000); i--) {
+            const ch = txt[i];
+            if (ch === '"' && txt[i - 1] !== '\\\\') { inS = !inS; continue; }
+            if (inS) continue;
+            if (ch === '}') sd++;
+            else if (ch === '{') { if (sd === 0) { opens.push(i); if (opens.length >= 4) break; } else sd--; }
+          }
+          for (let k = opens.length - 1; k >= 0; k--) {
+            const sl = extractAt(txt, opens[k]);
+            if (!sl) continue;
+            try {
+              const o = JSON.parse(sl);
+              const f = findUsage(o, 0);
+              if (f) {
+                const s = (f.subscription && typeof f.subscription === 'object') ? f.subscription : f;
+                if (s.topupBalance != null || s.topup_balance != null || s.topupTotal != null || f.subscription) return f;
+                if (!best) best = f;
+              }
+            } catch (_) {}
+          }
+          if (best) return best;
+        }
+        return best;
+      };
+      // 1) Cek objek Next.js di memori (window.__NEXT_DATA__ & self.__next_f)
+      try {
+        if (typeof window !== 'undefined' && window.__NEXT_DATA__) {
+          const f = findUsage(window.__NEXT_DATA__, 0);
+          if (f) return f;
+        }
+      } catch (_) {}
+      try {
+        const nf = (typeof self !== 'undefined' && Array.isArray(self.__next_f))
+          ? self.__next_f : ((typeof window !== 'undefined' && Array.isArray(window.__next_f)) ? window.__next_f : null);
+        if (nf) {
+          for (let i = nf.length - 1; i >= 0; i--) {
+            const item = nf[i];
+            const chunk = Array.isArray(item) ? item[1] : item;
+            if (typeof chunk === 'string' && MARK.test(chunk)) {
+              const f = tryParse(chunk, 0);
+              if (f) return f;
+            }
+          }
+        }
+      } catch (_) {}
+      // 2) Scan semua inline <script> di dokumen
+      const scripts = document.querySelectorAll('script');
+      for (let i = 0; i < scripts.length; i++) {
+        const t = scripts[i].textContent || '';
+        if (!t || !MARK.test(t)) continue;
+        const o = tryParse(t, 0);
+        if (o) return o;
+      }
+      return null;
+    } catch (_) { return null; }
+  })()`;
+}
+
+// ---------- Backoff hidden-view /settings ----------
+// Bukti Diagnosa 13 Des 05:30 WIB: hidden view ke https://muse.ai/settings
+// mengembalikan halaman KOSONG (0 karakter) untuk KEDUA akun — bukan cuma
+// parser gagal, halamannya sendiri kosong (Usage bukan rute, datanya dari
+// JSON subscription.usage). Mengulang hidden view tiap 60 detik tidak ada
+// gunanya dan membebani slot. Setelah 3x berturut-turut kosong, hidden
+// view DILEWATI untuk sesi ini; kuota hanya dibaca dari intercept JSON
+// (wrapper + scan dokumen + POST server action + dialog-klik). Kegagalan
+// direset begitu satu kali hidden view berhasil mengembalikan teks.
+const HIDDEN_VIEW_EMPTY_FAIL_LIMIT = 3;
+function shouldSkipHiddenView(emptyFailCount) {
+  return Number(emptyFailCount || 0) >= HIDDEN_VIEW_EMPTY_FAIL_LIMIT;
+}
 function shouldRefreshQuotaOnUsageActivity(lastTriggerAt, now = Date.now(), minIntervalMs = 15000) {
   if (!lastTriggerAt) return true;
   return (now - Number(lastTriggerAt)) >= Math.max(0, Number(minIntervalMs) || 0);
@@ -1133,49 +1867,101 @@ function mapSubscriptionUsage(node) {
     : planUsedPercent !== null ? ('Sudah dipakai ' + planUsedPercent + '%')
     : qStatus === 'DEPLETED' ? 'Sudah habis'
     : qStatus === 'LOW' ? 'Hampir habis' : 'Kuota cukup');
-  const rawReset = u.resetsAt ?? u.resets_at;
-  const resetsAtMs = typeof rawReset === 'number' && rawReset > 1000000000
-    ? (rawReset > 100000000000 ? rawReset : rawReset * 1000) : null;
+  const rawReset = u.resetsAt ?? u.resets_at ?? u.resetAt ?? u.reset_at;
+  let resetsAtMs = null;
+  if (typeof rawReset === 'number' && rawReset > 1000000000) {
+    resetsAtMs = rawReset > 100000000000 ? rawReset : rawReset * 1000;
+  } else if (typeof rawReset === 'string' && rawReset.trim()) {
+    const dt = new Date(rawReset);
+    if (!Number.isNaN(dt.getTime())) resetsAtMs = dt.getTime();
+  }
   let planSubtext = (typeof s.statusSubtitle === 'string' && s.statusSubtitle.trim()) ||
     (typeof s.usageRowFooter === 'string' && s.usageRowFooter.trim()) || null;
   if (!planSubtext && resetsAtMs) {
     const d = formatResetId(resetsAtMs);
     if (d) planSubtext = 'Reset ' + d;
   }
-  const topupVal = (typeof s.topupRowValueLabel === 'string' && s.topupRowValueLabel.trim()) || '';
+  const topupVal = (typeof s.topupRowValueLabel === 'string' && s.topupRowValueLabel.trim()) ||
+    (typeof s.topup_row_value_label === 'string' && s.topup_row_value_label.trim()) || '';
   const topupBal = typeof s.topupBalance === 'number' ? s.topupBalance : s.topup_balance;
   const topupTot = typeof s.topupTotal === 'number' ? s.topupTotal : s.topup_total;
   let extraLabel = null, extraValue = null, extraSubtext = null, extraUsedPercent = null;
-  if (topupVal || (typeof topupTot === 'number' && topupTot > 0)) {
-    extraLabel = (typeof s.topupRowLabel === 'string' && s.topupRowLabel.trim()) || 'Token tambahan';
+  let extraBalance = typeof topupBal === 'number' ? topupBal : null;
+  let extraTotal = typeof topupTot === 'number' ? topupTot : null;
+  if (topupVal || (typeof topupTot === 'number' && topupTot > 0) || typeof topupBal === 'number') {
+    extraLabel = (typeof s.topupRowLabel === 'string' && s.topupRowLabel.trim()) ||
+      (typeof s.topup_row_label === 'string' && s.topup_row_label.trim()) || 'Token tambahan';
     if (typeof topupTot === 'number' && topupTot > 0 && typeof topupBal === 'number') {
       extraUsedPercent = Math.max(0, Math.min(100, Math.round(((topupTot - topupBal) / topupTot) * 100)));
     } else if (topupVal) {
       const mp = topupVal.match(/(\d{1,3})\s*%/);
       if (mp) extraUsedPercent = Math.max(0, Math.min(100, parseInt(mp[1], 10)));
     }
-    extraValue = topupVal || (extraUsedPercent !== null ? ('Sudah dipakai ' + extraUsedPercent + '%') : null);
+    const balFmt = typeof topupBal === 'number' && topupBal >= 0 ? formatTopupTokens(topupBal) : '';
+    if (topupVal) {
+      extraValue = (balFmt && topupBal >= 1000 && !/sisa|left|remaining|token/i.test(topupVal))
+        ? `${topupVal} (sisa ${balFmt})` : topupVal;
+    } else if (balFmt && extraUsedPercent !== null) {
+      extraValue = `${extraUsedPercent}% (sisa ${balFmt})`;
+    } else if (balFmt) {
+      extraValue = `(sisa ${balFmt})`;
+    } else if (extraUsedPercent !== null) {
+      extraValue = 'Sudah dipakai ' + extraUsedPercent + '%';
+    }
     extraSubtext = 'Tidak kedaluwarsa';
   }
-  return { planLabel, planValue, planSubtext, planUsedPercent, extraLabel, extraValue, extraSubtext, extraUsedPercent, resetsAtMs };
+  return {
+    planLabel, planValue, planSubtext, planUsedPercent,
+    extraLabel, extraValue, extraSubtext, extraUsedPercent,
+    extraBalance, extraTotal, resetsAtMs,
+  };
 }
 
 // Detail mapSubscriptionUsage -> bentuk yang sama dengan parseUsageJson,
 // supaya bisa masuk pipeline yang SAMA (applyWebQuota -> pushState).
 function subscriptionDetailToQuota(detail) {
-  const empty = { pct: null, resetText: '', additionalTokensText: '' };
+  const empty = {
+    pct: null, fiveHourPct: null, weeklyPct: null,
+    resetText: '', fiveHourReset: '', weeklyReset: '',
+    additionalTokensText: '', extraUsedPercent: null,
+    topupBalance: null, topupTotal: null,
+  };
   if (!detail || typeof detail !== 'object') return empty;
   const out = { ...empty };
-  if (typeof detail.planUsedPercent === 'number') out.pct = detail.planUsedPercent;
+  if (typeof detail.planUsedPercent === 'number') {
+    out.pct = detail.planUsedPercent;
+    out.weeklyPct = detail.planUsedPercent;
+  }
+  if (typeof detail.fiveHourPct === 'number') out.fiveHourPct = detail.fiveHourPct;
+  if (typeof detail.weeklyPct === 'number') out.weeklyPct = detail.weeklyPct;
   if (typeof detail.planSubtext === 'string' && detail.planSubtext.trim()) {
     out.resetText = detail.planSubtext.trim();
   } else if (typeof detail.resetsAtMs === 'number') {
     const d = formatResetId(detail.resetsAtMs);
     if (d) out.resetText = 'Reset ' + d;
   }
+  if (out.resetText && !out.weeklyReset) out.weeklyReset = out.resetText.replace(/^Reset\s+/i, '');
+  if (typeof detail.extraUsedPercent === 'number') out.extraUsedPercent = detail.extraUsedPercent;
+  if (typeof detail.extraBalance === 'number') out.topupBalance = detail.extraBalance;
+  if (typeof detail.extraTotal === 'number') out.topupTotal = detail.extraTotal;
   if (detail.extraValue) {
-    out.additionalTokensText = detail.extraLabel
-      ? (detail.extraLabel + ': ' + detail.extraValue) : String(detail.extraValue);
+    const ev = String(detail.extraValue).trim();
+    if (detail.extraLabel) {
+      out.additionalTokensText = (/^(\d{1,3}\s*%|\()/.test(ev))
+        ? `${detail.extraLabel} ${ev}`
+        : `${detail.extraLabel}: ${ev}`;
+    } else {
+      out.additionalTokensText = ev;
+    }
+  } else if (typeof detail.extraBalance === 'number') {
+    const fmt = formatTopupSummary({
+      label: detail.extraLabel || 'Token tambahan',
+      balance: detail.extraBalance,
+      total: detail.extraTotal,
+      usedPercent: detail.extraUsedPercent,
+    });
+    out.additionalTokensText = fmt.text;
+    if (out.extraUsedPercent === null) out.extraUsedPercent = fmt.extraUsedPercent;
   }
   return out;
 }
@@ -1220,13 +2006,14 @@ function findSubscriptionUsage(obj, depth = 0) {
   return null;
 }
 
-// Wrapper fetch/XHR di dalam slot (adaptasi inti `runtimeInitJs`
-// muse-switcher, ditulis ulang ringkas): setiap respons di-clone, dicek
-// kata kunci kuota, di-parse, lalu detailnya disimpan ke
-// `window.__haeQuotaDetail` + cache localStorage — main process membacanya
-// lewat probe 5-detik. Menangkap JUGA payload yang URL-nya tidak cocok
-// pola endpoint usage (RSC/server action), yang dilewatkan jalur
-// webRequest.onCompleted v0.4.3. Idempotent (guard __haeQuotaInterceptInstalled).
+// Wrapper fetch/XHR + __next_f + Turbopack di dalam slot (adaptasi inti
+// `runtimeInitJs` muse-switcher, MIT): setiap respons di-clone, dicek kata
+// kunci kuota, di-parse, lalu detailnya (termasuk topupBalance/topupTotal)
+// disimpan ke `window.__haeQuotaDetail` + cache localStorage. Juga langsung
+// memindai payload tertanam (`self.__next_f`, `window.__NEXT_DATA__`, inline
+// `<script>`) saat injeksi, mengaitkan `self.__next_f.push`, dan memaparkan
+// `window.__haeRefreshBackendQuota()` untuk memanggil server action
+// `fetchSubscriptionAction` langsung dari halaman. Idempotent.
 function quotaInterceptScript() {
   return `(() => {
     try {
@@ -1237,6 +2024,14 @@ function quotaInterceptScript() {
       if (location.protocol !== 'https:' && !(location.protocol === 'http:' && isLoopback)) return { ok: false, reason: 'bukan-https' };
       if (window !== window.top) return { ok: false, reason: 'bukan-top-frame' };
       window.__haeQuotaInterceptInstalled = true;
+      const fmtTopup = (n) => {
+        if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return '';
+        const f = (v, u) => (Math.round(v * 10) / 10) + ' ' + u + ' token';
+        if (n >= 1000000000) return f(n / 1000000000, 'B');
+        if (n >= 1000000) return f(n / 1000000, 'M');
+        if (n >= 1000) return f(n / 1000, 'K');
+        return Math.round(n) + ' token';
+      };
       const mapSub = (node) => {
         if (!node || typeof node !== 'object') return null;
         const s = (node.subscription && typeof node.subscription === 'object' && node.subscription.usage) ? node.subscription : node;
@@ -1253,21 +2048,29 @@ function quotaInterceptScript() {
         else if (qStatus === 'DEPLETED') planUsedPercent = 100;
         const rawVal = (typeof s.usageRowValueLabel === 'string' && s.usageRowValueLabel.trim()) || (typeof s.usage_row_value_label === 'string' && s.usage_row_value_label.trim()) || '';
         const planValue = rawVal || (u.state === 'UNLIMITED' ? 'Tanpa batas' : planUsedPercent !== null ? ('Sudah dipakai ' + planUsedPercent + '%') : qStatus === 'DEPLETED' ? 'Sudah habis' : qStatus === 'LOW' ? 'Hampir habis' : 'Kuota cukup');
-        const rawReset = u.resetsAt != null ? u.resetsAt : u.resets_at;
-        const resetsAtMs = typeof rawReset === 'number' && rawReset > 1000000000 ? (rawReset > 100000000000 ? rawReset : rawReset * 1000) : null;
+        const rawReset = u.resetsAt != null ? u.resetsAt : (u.resets_at != null ? u.resets_at : (u.resetAt != null ? u.resetAt : u.reset_at));
+        let resetsAtMs = null;
+        if (typeof rawReset === 'number' && rawReset > 1000000000) resetsAtMs = rawReset > 100000000000 ? rawReset : rawReset * 1000;
+        else if (typeof rawReset === 'string' && rawReset.trim()) { const dt = new Date(rawReset); if (!Number.isNaN(dt.getTime())) resetsAtMs = dt.getTime(); }
         let planSubtext = (typeof s.statusSubtitle === 'string' && s.statusSubtitle.trim()) || (typeof s.usageRowFooter === 'string' && s.usageRowFooter.trim()) || null;
         if (!planSubtext && resetsAtMs) { const d = new Date(resetsAtMs); if (!Number.isNaN(d.getTime())) planSubtext = 'Reset ' + d.getDate() + ' ' + ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'][d.getMonth()]; }
-        const topupVal = (typeof s.topupRowValueLabel === 'string' && s.topupRowValueLabel.trim()) || '';
+        const topupVal = (typeof s.topupRowValueLabel === 'string' && s.topupRowValueLabel.trim()) || (typeof s.topup_row_value_label === 'string' && s.topup_row_value_label.trim()) || '';
         const topupBal = typeof s.topupBalance === 'number' ? s.topupBalance : s.topup_balance;
         const topupTot = typeof s.topupTotal === 'number' ? s.topupTotal : s.topup_total;
         let extraLabel = null, extraValue = null, extraUsedPercent = null;
-        if (topupVal || (typeof topupTot === 'number' && topupTot > 0)) {
-          extraLabel = (typeof s.topupRowLabel === 'string' && s.topupRowLabel.trim()) || 'Token tambahan';
+        const extraBalance = typeof topupBal === 'number' ? topupBal : null;
+        const extraTotal = typeof topupTot === 'number' ? topupTot : null;
+        if (topupVal || (typeof topupTot === 'number' && topupTot > 0) || typeof topupBal === 'number') {
+          extraLabel = (typeof s.topupRowLabel === 'string' && s.topupRowLabel.trim()) || (typeof s.topup_row_label === 'string' && s.topup_row_label.trim()) || 'Token tambahan';
           if (typeof topupTot === 'number' && topupTot > 0 && typeof topupBal === 'number') extraUsedPercent = Math.max(0, Math.min(100, Math.round(((topupTot - topupBal) / topupTot) * 100)));
           else if (topupVal) { const mp = topupVal.match(/(\\d{1,3})\\s*%/); if (mp) extraUsedPercent = Math.max(0, Math.min(100, parseInt(mp[1], 10))); }
-          extraValue = topupVal || (extraUsedPercent !== null ? ('Sudah dipakai ' + extraUsedPercent + '%') : null);
+          const balFmt = typeof topupBal === 'number' && topupBal >= 0 ? fmtTopup(topupBal) : '';
+          if (topupVal) extraValue = (balFmt && topupBal >= 1000 && !/sisa|left|remaining|token/i.test(topupVal)) ? (topupVal + ' (sisa ' + balFmt + ')') : topupVal;
+          else if (balFmt && extraUsedPercent !== null) extraValue = extraUsedPercent + '% (sisa ' + balFmt + ')';
+          else if (balFmt) extraValue = '(sisa ' + balFmt + ')';
+          else if (extraUsedPercent !== null) extraValue = 'Sudah dipakai ' + extraUsedPercent + '%';
         }
-        return { planLabel, planValue, planSubtext, planUsedPercent, extraLabel, extraValue, extraUsedPercent, resetsAtMs };
+        return { planLabel, planValue, planSubtext, planUsedPercent, extraLabel, extraValue, extraUsedPercent, extraBalance, extraTotal, resetsAtMs };
       };
       const SKIP = new Set(['messages','message','conversation','conversations','turns','history','content','contents','prompt','prompts','choices','parts','integrations','integration','connectors','connector','connected_accounts','connectedAccounts','linked_accounts','linkedAccounts','mailboxes','mailbox','gmail','smtp','imap','connections','connection','apps','tools','plugins','mcp','mcp_servers','mcpServers','channels','channel','webhooks','recipients','senders','emails']);
       const findUsage = (obj, depth) => {
@@ -1291,34 +2094,149 @@ function quotaInterceptScript() {
         window.__haeQuotaDetail = detail;
         try { localStorage.setItem('__hae_cached_quota_detail__', JSON.stringify(detail)); } catch (_) {}
       };
-      const inspectText = (txt) => {
-        if (typeof txt !== 'string' || txt.length < 2 || txt.length > 600000) return;
-        if (!/percentUsed|percent_used|quotaStatus|quota_status|usageRowValueLabel|usage_row_value_label|topupBalance|topup_balance|subscription|usage/i.test(txt)) return;
-        try { const node = findUsage(JSON.parse(txt), 0); if (node) { const m = mapSub(node); if (m) saveDetail(m); return; } } catch (_) {}
-        const lines = txt.split('\\n');
-        for (let i = 0; i < lines.length && i < 400; i++) {
+      const MARK = /percentUsed|percent_used|quotaStatus|quota_status|usageRowValueLabel|usage_row_value_label|topupBalance|topup_balance|subscription|usage/i;
+      const extractAt = (str, openIdx) => {
+        if (openIdx < 0 || str[openIdx] !== '{') return null;
+        let depth = 0, inStr = false, esc = false;
+        const maxEnd = Math.min(str.length, openIdx + 200000);
+        for (let i = openIdx; i < maxEnd; i++) {
+          const ch = str[i];
+          if (inStr) { if (esc) { esc = false; continue; } if (ch === '\\\\') { esc = true; continue; } if (ch === '"') inStr = false; continue; }
+          if (ch === '"') { inStr = true; continue; }
+          if (ch === '{') depth++;
+          else if (ch === '}') { depth--; if (depth === 0) return str.slice(openIdx, i + 1); }
+        }
+        return null;
+      };
+      const inspectText = (txt, depth) => {
+        const d = depth || 0;
+        if (typeof txt !== 'string' || txt.length < 2 || txt.length > 800000 || d > 2) return false;
+        if (!MARK.test(txt)) return false;
+        try { const node = findUsage(JSON.parse(txt), 0); if (node) { const m = mapSub(node); if (m) { saveDetail(m); return true; } } } catch (_) {}
+        const lines = txt.split(/\\r?\\n/);
+        for (let i = 0; i < lines.length && i < 500; i++) {
           const idx = lines[i].indexOf(':');
-          if (idx > 0 && idx < 16) {
+          if (idx > 0 && idx < 20) {
             const rest = lines[i].slice(idx + 1).trim();
             if (rest.startsWith('{') || rest.startsWith('[')) {
-              try { const node = findUsage(JSON.parse(rest), 0); if (node) { const m = mapSub(node); if (m) saveDetail(m); } } catch (_) {}
+              try { const node = findUsage(JSON.parse(rest), 0); if (node) { const m = mapSub(node); if (m) { saveDetail(m); return true; } } } catch (_) {}
             }
           }
         }
+        if (d === 0 && /\\\\"/.test(txt)) {
+          const re = /__next_f\\.push\\(\\s*\\[\\s*\\d+\\s*,\\s*"((?:[^"\\\\]|\\\\.)*)"\\s*\\]\\s*\\)/g;
+          let pm;
+          while ((pm = re.exec(txt)) !== null) {
+            if (!MARK.test(pm[1])) continue;
+            try { const dec = JSON.parse('"' + pm[1] + '"'); if (inspectText(dec, d + 1)) return true; } catch (_) {}
+          }
+          try { const unesc = txt.replace(/\\\\"/g, '"').replace(/\\\\\\\\/g, '\\\\'); if (unesc !== txt && inspectText(unesc, d + 1)) return true; } catch (_) {}
+        }
+        const mre = /"(?:percentUsed|percent_used|quotaStatus|quota_status)"\\s*:/g;
+        let mm;
+        while ((mm = mre.exec(txt)) !== null) {
+          const opens = [];
+          let sd = 0, inS = false;
+          for (let i = mm.index - 1; i >= Math.max(0, mm.index - 40000); i--) {
+            const ch = txt[i];
+            if (ch === '"' && txt[i - 1] !== '\\\\') { inS = !inS; continue; }
+            if (inS) continue;
+            if (ch === '}') sd++;
+            else if (ch === '{') { if (sd === 0) { opens.push(i); if (opens.length >= 4) break; } else sd--; }
+          }
+          for (let k = opens.length - 1; k >= 0; k--) {
+            const sl = extractAt(txt, opens[k]);
+            if (!sl) continue;
+            try { const node = findUsage(JSON.parse(sl), 0); if (node) { const m = mapSub(node); if (m) { saveDetail(m); return true; } } } catch (_) {}
+          }
+        }
+        return false;
       };
+      // Tangkap action ID fetchSubscriptionAction dari chunk Turbopack / header Next-Action
+      const inspectActionSrc = (src) => {
+        if (typeof src !== 'string' || src.indexOf('fetchSubscriptionAction') === -1) return;
+        const pos = src.indexOf('fetchSubscriptionAction');
+        const slice = src.slice(Math.max(0, pos - 320), Math.min(src.length, pos + 320));
+        const m = slice.match(/["']([0-9a-f]{32,64})["']/i);
+        if (m) window.__haeSubActionId = m[1];
+      };
+      try {
+        const tp = globalThis.TURBOPACK;
+        if (Array.isArray(tp)) {
+          for (let i = 0; i < tp.length; i++) { try { inspectActionSrc(String(tp[i])); } catch (_) {} }
+          const origTpPush = tp.push.bind(tp);
+          tp.push = function() {
+            try { for (let i = 0; i < arguments.length; i++) inspectActionSrc(String(arguments[i])); } catch (_) {}
+            return origTpPush.apply(this, arguments);
+          };
+        }
+      } catch (_) {}
+      // Muat cache localStorage dulu (kalau ada)
       try {
         const cached = localStorage.getItem('__hae_cached_quota_detail__');
         if (cached) { const d = JSON.parse(cached); if (d && d.planLabel) window.__haeQuotaDetail = d; }
       } catch (_) {}
+      // Pindai payload tertanam saat ini juga (__NEXT_DATA__, __next_f, inline <script>)
+      const scanEmbeddedNow = () => {
+        try {
+          if (window.__NEXT_DATA__) {
+            const node = findUsage(window.__NEXT_DATA__, 0);
+            if (node) { const m = mapSub(node); if (m) saveDetail(m); }
+          }
+        } catch (_) {}
+        try {
+          const nf = Array.isArray(window.__next_f) ? window.__next_f : null;
+          if (nf) {
+            for (let i = 0; i < nf.length; i++) {
+              const item = nf[i];
+              const chunk = Array.isArray(item) ? item[1] : item;
+              if (typeof chunk === 'string') inspectText(chunk, 0);
+            }
+            if (!nf.__haeHooked) {
+              nf.__haeHooked = true;
+              const origPush = nf.push.bind(nf);
+              nf.push = function() {
+                try {
+                  for (let i = 0; i < arguments.length; i++) {
+                    const item = arguments[i];
+                    const chunk = Array.isArray(item) ? item[1] : item;
+                    if (typeof chunk === 'string') inspectText(chunk, 0);
+                  }
+                } catch (_) {}
+                return origPush.apply(this, arguments);
+              };
+            }
+          }
+        } catch (_) {}
+        try {
+          if (typeof document !== 'undefined' && document.querySelectorAll) {
+            const scripts = document.querySelectorAll('script');
+            for (let i = 0; i < scripts.length; i++) {
+              const t = scripts[i].textContent || '';
+              if (t && MARK.test(t)) inspectText(t, 0);
+            }
+          }
+        } catch (_) {}
+      };
+      scanEmbeddedNow();
+      // Bungkus window.fetch (termasuk capture respons server action POST)
+      let rawOrigFetch = null;
       if (typeof window.fetch === 'function') {
-        const origFetch = window.fetch.bind(window);
+        rawOrigFetch = window.fetch.bind(window);
         window.fetch = function(input, init) {
-          const p = origFetch(input, init);
+          try {
+            const h = init && init.headers;
+            if (h && typeof h === 'object') {
+              const na = typeof h.get === 'function' ? h.get('next-action') : (h['next-action'] || h['Next-Action']);
+              if (typeof na === 'string' && /^[0-9a-f]{32,64}$/i.test(na)) window.__haeLastNextAction = na;
+            }
+          } catch (_) {}
+          const p = rawOrigFetch(input, init);
           try {
             p.then((resp) => {
               try {
                 if (!resp || !resp.clone) return;
-                resp.clone().text().then(inspectText).catch(() => {});
+                resp.clone().text().then((txt) => inspectText(txt, 0)).catch(() => {});
               } catch (_) {}
             }).catch(() => {});
           } catch (_) {}
@@ -1335,12 +2253,33 @@ function quotaInterceptScript() {
         window.XMLHttpRequest.prototype.send = function() {
           try {
             this.addEventListener('load', function() {
-              try { inspectText(this.responseText || ''); } catch (_) {}
+              try { inspectText(this.responseText || '', 0); } catch (_) {}
             });
           } catch (_) {}
           return origSend.apply(this, arguments);
         };
       }
+      // Panggil server action fetchSubscriptionAction langsung di halaman
+      // (pola __museRefreshBackendQuota muse-switcher).
+      window.__haeRefreshBackendQuota = async function(explicitActionId) {
+        const aid = explicitActionId || window.__haeSubActionId || '';
+        if (!aid || !rawOrigFetch) return window.__haeQuotaDetail || null;
+        try {
+          const resp = await rawOrigFetch('/', {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              accept: 'text/x-component',
+              'content-type': 'text/plain;charset=UTF-8',
+              'next-action': aid,
+            },
+            body: '[]',
+          });
+          const txt = await resp.text();
+          inspectText(txt, 0);
+        } catch (_) {}
+        return window.__haeQuotaDetail || null;
+      };
       return { ok: true, already: false };
     } catch (e) {
       return { ok: false, error: String((e && e.message) || e) };
@@ -1360,6 +2299,8 @@ module.exports = {
   detectSensitiveAction,
   evaluateAutoApprove,
   formatCountdown,
+  formatTopupTokens,
+  sliceUsageDialogSection,
   parseWebQuotaText,
   nextWindowResetTs,
   getAccountQuotaSummary,
@@ -1385,11 +2326,22 @@ module.exports = {
   looksLikeUsagePage,
   looksLikeLoginPage,
   looksLikeUsageApiUrl,
+  looksLikeRscOrServerAction,
+  looksLikeUsageNetworkEvent,
+  extractEmbeddedQuotaFromText,
   parseUsageJson,
+  parseRscSubscriptionResponse,
+  extractActionIdFromBundle,
+  extractNextScriptUrls,
+  fetchSubscriptionActionDirect,
+  openUsageDialogAndScrapeScript,
   mapSubscriptionUsage,
   subscriptionDetailToQuota,
   findSubscriptionUsage,
   quotaInterceptScript,
+  scanEmbeddedQuotaScript,
+  shouldSkipHiddenView,
+  HIDDEN_VIEW_EMPTY_FAIL_LIMIT,
   shouldRefreshQuotaOnUsageActivity,
   normalizeQuotaDiag,
   buildQuotaDiag,

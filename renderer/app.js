@@ -15,9 +15,9 @@ let state = {
     theme: 'dark', themeId: 'neo', themeEnabled: true,
     animPaused: false, animIntensity: 1.0, veilOpacity: 0.84,
     ambientEffect: 'auto', edgeEffect: 'auto',
-    studioOverrides: {}, wallpaper: null,
+    studioOverrides: {}, wallpaper: null, wallpapers: [], wallpaperByTheme: {},
     language: 'id', pollSpeed: 'cepat',
-    autoResleep: false, maxWarmViews: 4, chatPrefix: true,
+    chatPrefix: true,
     pixelCompanion: true, followModelAccent: true, motionLevel: 'standard',
     autoApprove: {
       uploadLink: false, driveStorage: false, sendMessage: false,
@@ -46,6 +46,8 @@ let prismActiveAccountId = null;
 let selectedWebProvider = 'muse';
 let apiFormVerified = false;
 let apiFormModels = [];
+let apiActiveModels = []; // model hasil /models akun API yang sedang dibuka (chat 1-on-1)
+const modelDropdowns = []; // { input, popup, arrow, open, getModels, openPicker, closePicker, renderList }
 let profileDraftAvatar = null;
 let accountDraftAvatar = null;
 const bcSessions = new Map();
@@ -71,6 +73,33 @@ const initial = (name) => ((name || '').trim()[0] || '?').toUpperCase();
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[c]));
+
+// Render Markdown (v0.4.4, 13 Des 06:11 WIB) — ADOPSI marked v12 (MIT) +
+// DOMPurify v3 (MPL-2.0/Apache-2.0) dari renderer/vendor/ (bukan parser
+// dari nol). Dipakai untuk balasan BOT (API + Web via Chat Utama); pesan
+// user tetap esc+br supaya ketikan sendiri tidak berubah makna; pesan
+// yang masih streaming tetap esc+br (Markdown parsial bisa rusak).
+// Sanitasi: DOMPurify membuang <script>, javascript: URL, dan atribut
+// event (onerror dsb.); link dibuka di tab baru + rel=noopener.
+let _mdLinkHookDone = false;
+function renderMarkdown(md) {
+  const raw = String(md || '');
+  if (typeof window !== 'undefined' && window.marked && window.DOMPurify) {
+    try {
+      if (!_mdLinkHookDone) {
+        _mdLinkHookDone = true;
+        window.DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+          if (node.tagName === 'A') {
+            node.setAttribute('target', '_blank');
+            node.setAttribute('rel', 'noopener noreferrer');
+          }
+        });
+      }
+      return window.DOMPurify.sanitize(window.marked.parse(raw, { breaks: true, gfm: true }));
+    } catch (_) { /* jatuh ke fallback */ }
+  }
+  return esc(raw).replace(/\n/g, '<br/>');
+}
 const fmtTime = (ts) => new Date(ts).toLocaleTimeString('id-ID',
   { hour: '2-digit', minute: '2-digit' });
 
@@ -148,7 +177,8 @@ function getWorkStatus(a) {
   if (!a) return { code: 'unknown', label: '?', shortLabel: '?', needsWake: false, lastActive: 'Belum aktif' };
   const lastTs = a.lastActiveAt || a.lastOpenedAt || null;
   const lastActive = lastTs ? fmtRelAge(lastTs) : 'Belum aktif';
-  if (a.sending) return { code: 'working', label: 'Sedang bekerja', shortLabel: 'Bekerja', needsWake: false, lastActive };
+  if (a.sending || a.botState === 'working') return { code: 'working', label: 'Sedang bekerja', shortLabel: 'Bekerja', needsWake: false, lastActive };
+  if (a.botState === 'needs_auth') return { code: 'needs_auth', label: 'Butuh otorisasi', shortLabel: 'Otorisasi', needsWake: false, lastActive };
   if (a.kind === 'web') {
     if (!a.loaded) {
       return { code: 'hibernated', label: 'Tidur, butuh bangun dulu', shortLabel: 'Tidur', needsWake: true, lastActive };
@@ -230,24 +260,44 @@ function getQuotaInfo(a) {
     const fiveHourPct = typeof q.fiveHourPct === 'number' ? q.fiveHourPct : q.pct;
     const weeklyPct = typeof q.weeklyPct === 'number' ? q.weeklyPct : q.pct;
     const resetEst = q.resetAt ? `Reset ${fmtCountdown(q.resetAt)}` : (q.resetText || '');
+    const resetShort = resetEst.replace(/^Reset\s+/i, '');
+    const fiveHourReset = (q.fiveHourReset || resetShort || '?').replace(/^Reset\s+/i, '');
+    const weeklyReset = (q.weeklyReset || resetShort || '?').replace(/^Reset\s+/i, '');
     const health = stale ? 'Stale' : q.pct >= 95 ? 'Critical' : q.pct >= 75 ? 'Warning' : 'Healthy';
     return {
       state: stale ? 'stale' : 'known', health,
       hero: `${q.pct}%`,
       sub: stale ? (age || 'basi') : (resetEst || q.statusText || 'terbaca'),
-      fiveHourPct, fiveHourReset: q.fiveHourReset || resetEst || '?',
-      weeklyPct, weeklyReset: q.weeklyReset || resetEst || '?',
+      fiveHourPct, fiveHourReset,
+      weeklyPct, weeklyReset,
       age,
       additionalTokensText: q.additionalTokensText || '',
+      // v0.4.4 (Monitor ala referensi 13 Des 06:18 WIB): bar Tambahan +
+      // "Sisa ... token" + "dicek HH:MM" butuh angka topup + waktu cek.
+      extraUsedPercent: typeof q.extraUsedPercent === 'number' ? q.extraUsedPercent : null,
+      topupBalance: typeof q.topupBalance === 'number' ? q.topupBalance : null,
+      topupTotal: typeof q.topupTotal === 'number' ? q.topupTotal : null,
+      seenAt: typeof q.seenAt === 'number' ? q.seenAt : null,
     };
   }
   return {
     state: 'unknown', health: 'Unknown',
     hero: '?',
+    // v0.4.4: sub sidebar HARUS pendek. quotaNote adalah kalimat diagnosa
+    // panjang ("halaman slot belum terbaca — cek login ...") — kalau jadi
+    // sub, tombol .account-quota (flex 0 0 auto, tanpa batas) melebar
+    // sampai 309px dan menjepit .account-meta + nama akun jadi 0px
+    // (bug 13 Des 06:14 WIB: sidebar cuma tulis "WEB"). Note panjang
+    // tetap tampil di baris Diagnosa dashboard/popover, bukan di sini.
     sub: a.loginState === 'needs-login' ? 'Perlu login'
       : a.loginState === 'pending' ? 'Login…'
-        : (typeof q.quotaNote === 'string' && q.quotaNote ? q.quotaNote : 'kuota ?'),
+        : 'tidak terbaca',
     fiveHourPct: null, fiveHourReset: '?', weeklyPct: null, weeklyReset: '?',
+    additionalTokensText: q.additionalTokensText || '',
+    extraUsedPercent: typeof q.extraUsedPercent === 'number' ? q.extraUsedPercent : null,
+    topupBalance: typeof q.topupBalance === 'number' ? q.topupBalance : null,
+    topupTotal: typeof q.topupTotal === 'number' ? q.topupTotal : null,
+    seenAt: typeof q.seenAt === 'number' ? q.seenAt : null,
   };
 }
 
@@ -326,8 +376,6 @@ const I18N = {
     behavior: 'Perilaku', pollSpeed: 'Kecepatan cek balasan Chat Utama',
     pollFast: 'Cepat (0,5 detik) — balasan tampil nyaris seketika',
     pollNormal: 'Normal (0,7 detik)', pollEco: 'Hemat (1,5 detik)',
-    autoResleep: 'Tidurkan lagi slot yang sudah lama diam (hemat RAM)',
-    maxWarmViews: 'Slot web hangat yang disimpan (1–8)',
     chatPrefix: 'Tandai pesan Chat Utama dengan awalan [Chat Utama HaeMuse]',
     about: 'Tentang',
     aboutDesc: 'Kelola banyak akun Web & API dalam satu jendela — slot terisolasi, broadcast, dan Chat Utama.',
@@ -352,8 +400,6 @@ const I18N = {
     behavior: 'Behavior', pollSpeed: 'Main Chat reply check speed',
     pollFast: 'Fast (0.5s) — replies appear almost instantly',
     pollNormal: 'Normal (0.7s)', pollEco: 'Eco (1.5s)',
-    autoResleep: 'Re-sleep slots idle for a long time (saves RAM)',
-    maxWarmViews: 'Warm web slots kept (1–8)',
     chatPrefix: 'Tag Main Chat messages with the [Chat Utama HaeMuse] prefix',
     about: 'About',
     aboutDesc: 'Manage Web & API accounts in one window — isolated slots, broadcast, and Main Chat.',
@@ -375,7 +421,7 @@ function applyI18n() {
   $('search').placeholder = t('searchPh');
 }
 
-/* ---------- theme, studio, wallpaper, animations & icons (v0.4.0: 25 tema) ---------- */
+/* ---------- theme, studio, wallpaper, animations & icons (v0.4.4: 28 tema) ---------- */
 const TL = window.HAE_THEME_LOGIC;
 const THEMES = TL ? TL.THEMES : [];
 let tryThemeId = null;
@@ -446,13 +492,20 @@ function clearThemeError() {
 }
 
 let wpErrorWired = false;
+let lastWpLibSig = '';
+const pendingWpPatches = {};
+const wpPatchTimers = {};
+
 function wireWallpaperErrorHandlers() {
   if (wpErrorWired) return;
   wpErrorWired = true;
   const onMediaFail = (kind) => {
     const img = $('live-wp-img');
     const vid = $('live-wp-video');
-    if (img) img.classList.add('hidden');
+    if (img) {
+      img.classList.add('hidden');
+      img.classList.remove('wp-ken-burns');
+    }
     if (vid) {
       try { vid.pause(); } catch (_) {}
       vid.classList.add('hidden');
@@ -462,50 +515,131 @@ function wireWallpaperErrorHandlers() {
     showThemeError(msg);
     toast(msg);
   };
+  const tryAutoPlayVideo = () => {
+    const vid = $('live-wp-video');
+    if (!vid || vid.classList.contains('hidden') || !vid.getAttribute('src')) return;
+    const s = state.settings || {};
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (s.themeEnabled === false || s.animPaused || s.motionLevel === 'off' || document.hidden || reduced) return;
+    if (vid.dataset.userPaused === 'true') return;
+    try {
+      const p = vid.play();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (_) {}
+  };
   const img = $('live-wp-img');
   const vid = $('live-wp-video');
   if (img) img.addEventListener('error', () => { if (img.getAttribute('src')) onMediaFail('gambar'); });
-  if (vid) vid.addEventListener('error', () => { if (vid.getAttribute('src')) onMediaFail('video'); });
+  if (vid) {
+    vid.addEventListener('error', () => { if (vid.getAttribute('src')) onMediaFail('video'); });
+    vid.addEventListener('loadeddata', tryAutoPlayVideo);
+    vid.addEventListener('canplay', tryAutoPlayVideo);
+  }
 }
 
-function syncLiveWallpaper(effEnabled, wp) {
+function getEffectiveWallpaper(overrideThemeId) {
+  const s = state.settings || {};
+  if (TL && TL.resolveActiveWallpaper) {
+    return TL.resolveActiveWallpaper({ ...s, themeEnabled: true }, overrideThemeId || getDisplayThemeId());
+  }
+  return s.wallpaper && s.wallpaper.url ? s.wallpaper : null;
+}
+
+function syncLiveWallpaper(effEnabled, wp, settingsObj) {
   wireWallpaperErrorHandlers();
+  const s = settingsObj || state.settings || {};
   const img = $('live-wp-img');
   const vid = $('live-wp-video');
   const activeWp = effEnabled && wp && wp.url ? wp : null;
   document.body.classList.toggle('has-live-wp', !!activeWp);
+  const animBlocked = !!s.animPaused || s.motionLevel === 'off';
+  document.body.classList.toggle('wp-anim-paused', animBlocked);
+
+  const globalVeil = typeof s.veilOpacity === 'number' ? s.veilOpacity : 0.84;
+  const effVeil = (activeWp && typeof activeWp.veilOpacity === 'number') ? activeWp.veilOpacity : globalVeil;
+  document.body.style.setProperty('--wp-veil-opacity', String(effVeil));
+
   if (!activeWp) {
-    if (img) { img.classList.add('hidden'); img.removeAttribute('src'); }
+    document.body.style.removeProperty('--wp-fit');
+    document.body.style.removeProperty('--wp-pos');
+    document.body.style.removeProperty('--wp-filter');
+    document.body.style.removeProperty('--wp-scale');
+    if (img) {
+      img.classList.add('hidden');
+      img.classList.remove('wp-ken-burns');
+      img.removeAttribute('src');
+    }
     if (vid) {
       try { vid.pause(); } catch (_) {}
       vid.classList.add('hidden');
+      vid.dataset.userPaused = 'false';
       vid.removeAttribute('src');
       try { vid.load(); } catch (_) {}
     }
     lastWallpaperUrl = '';
     return;
   }
+
+  const fit = activeWp.fit === 'contain' ? 'contain' : 'cover';
+  const pos = activeWp.position || 'center';
+  const blur = typeof activeWp.blur === 'number' && Number.isFinite(activeWp.blur) ? Math.max(0, Math.min(24, activeWp.blur)) : 0;
+  const bright = typeof activeWp.brightness === 'number' && Number.isFinite(activeWp.brightness) ? Math.max(0.3, Math.min(1.6, activeWp.brightness)) : 1.0;
+  const filters = [];
+  if (blur > 0) filters.push(`blur(${blur}px)`);
+  if (Math.abs(bright - 1) > 0.005) filters.push(`brightness(${bright})`);
+  const filterStr = filters.length ? filters.join(' ') : 'none';
+  const blurScale = (blur > 0 && fit === 'cover') ? (1 + blur * 0.004) : 1;
+
+  document.body.style.setProperty('--wp-fit', fit);
+  document.body.style.setProperty('--wp-pos', pos);
+  document.body.style.setProperty('--wp-filter', filterStr);
+  document.body.style.setProperty('--wp-scale', String(blurScale));
+
+  const wpKey = `${activeWp.type}|${activeWp.url}`;
   if (activeWp.type === 'video') {
-    if (img) { img.classList.add('hidden'); img.removeAttribute('src'); }
+    if (img) {
+      img.classList.add('hidden');
+      img.classList.remove('wp-ken-burns');
+      img.removeAttribute('src');
+    }
     if (vid) {
-      if (lastWallpaperUrl !== activeWp.url) {
+      vid.loop = true;
+      vid.playsInline = true;
+      vid.autoplay = true;
+      const shouldMute = activeWp.muted !== false;
+      vid.muted = shouldMute;
+      vid.defaultMuted = shouldMute;
+      vid.dataset.userPaused = activeWp.paused ? 'true' : 'false';
+      if (lastWallpaperUrl !== wpKey || vid.getAttribute('src') !== activeWp.url) {
         vid.src = activeWp.url;
-        lastWallpaperUrl = activeWp.url;
+        lastWallpaperUrl = wpKey;
+        try { vid.load(); } catch (_) {}
       }
       vid.classList.remove('hidden');
+      const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const shouldPause = !!activeWp.paused || animBlocked || document.hidden || reduced;
+      if (shouldPause) {
+        try { vid.pause(); } catch (_) {}
+      } else {
+        try { const p = vid.play(); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch (_) {}
+      }
     }
   } else {
     if (vid) {
       try { vid.pause(); } catch (_) {}
       vid.classList.add('hidden');
+      vid.dataset.userPaused = 'false';
       vid.removeAttribute('src');
     }
     if (img) {
-      if (lastWallpaperUrl !== activeWp.url) {
+      if (lastWallpaperUrl !== wpKey || img.getAttribute('src') !== activeWp.url) {
         img.src = activeWp.url;
-        lastWallpaperUrl = activeWp.url;
+        lastWallpaperUrl = wpKey;
       }
       img.classList.remove('hidden');
+      const isAnimatedImg = !!(activeWp.animated || activeWp.format === 'gif');
+      const useKenBurns = !isAnimatedImg && activeWp.kenBurns !== false && !animBlocked;
+      img.classList.toggle('wp-ken-burns', useKenBurns);
     }
   }
 }
@@ -652,7 +786,10 @@ function applyTheme() {
 
     const hasBgFx = effEnabled && (isAscii || ambient !== 'none');
     document.body.classList.toggle('has-bg-fx', hasBgFx);
-    syncLiveWallpaper(effEnabled, s.wallpaper);
+    const activeWp = effEnabled
+      ? (TL && TL.resolveActiveWallpaper ? TL.resolveActiveWallpaper({ ...s, themeEnabled: effEnabled }, effId) : s.wallpaper)
+      : null;
+    syncLiveWallpaper(effEnabled, activeWp, s);
 
     if (lastIconStyle !== curIconStyle) applyIcons();
     applyUiIcons();
@@ -680,7 +817,8 @@ function applyTheme() {
         motionLevel: s.motionLevel || 'standard',
         intensity: typeof s.animIntensity === 'number' ? s.animIntensity : 1.0,
         veilOpacity: veil,
-        hasWallpaper: !!(effEnabled && s.wallpaper && s.wallpaper.url),
+        hasWallpaper: !!(effEnabled && activeWp && activeWp.url),
+        wallpaperPaused: !!(activeWp && activeWp.paused),
       });
       if (engRes && engRes.ok) {
         bgFxReady = !!engRes.activeBg;
@@ -729,8 +867,8 @@ function updateProviderLogo(slotKey, elId, accountOrModel, isWorking, forceSpin 
 
   // v0.4.3: provider tanpa logo resmi (detectProviderLogo -> null) tidak
   // menampilkan logo sama sekali — pill logo disembunyikan, bukan diganti
-  // logo geometris palsu. Companion pixel tetap jalan (fallback sprite
-  // 'muse' di setProviderForSlot).
+  // logo geometris palsu. v0.4.4: companion pixel TIDAK ikut provider/model
+  // lagi (quad spesies tetap) — jadi tidak ada fallback sprite di sini.
   if (!logo) {
     if (el.dataset.provider !== '') {
       el.dataset.provider = '';
@@ -739,7 +877,6 @@ function updateProviderLogo(slotKey, elId, accountOrModel, isWorking, forceSpin 
     el.style.display = 'none';
     el.title = '';
     el.classList.remove('working', 'spin');
-    if (window.HAE_PIXEL_COMPANION) window.HAE_PIXEL_COMPANION.setProviderForSlot(slotKey, 'muse');
     applyLogoOffset(slotKey, elId);
     return;
   }
@@ -748,8 +885,6 @@ function updateProviderLogo(slotKey, elId, accountOrModel, isWorking, forceSpin 
     el.dataset.provider = logo.id;
     el.innerHTML = logo.svg;
   }
-  // v0.4.3 pixel companion: sprite ikut ganti saat provider/model ganti.
-  if (window.HAE_PIXEL_COMPANION) window.HAE_PIXEL_COMPANION.setProviderForSlot(slotKey, logo.id);
   el.style.color = logo.color;
   el.title = `${logo.name} — ${logo.desc} — seret untuk memindah.`;
   el.classList.toggle('working', !!isWorking);
@@ -920,7 +1055,7 @@ async function toggleMode() {
 $('btn-theme').addEventListener('click', toggleMode);
 $('btn-theme-settings').addEventListener('click', toggleMode);
 
-/* ---------- settings, theme picker (25), studio & backup ---------- */
+/* ---------- settings, theme picker (28), studio & backup ---------- */
 let studioSelectsFilled = false;
 function ensureStudioSelects() {
   if (studioSelectsFilled || !TL) return;
@@ -980,7 +1115,8 @@ function renderThemeGrid(forceRebuild = false) {
   const mode = s.theme === 'light' ? 'light' : 'dark';
   const filtered = THEMES.filter((th) => {
     if (themeFilter === 'builtin' && th.batch !== 'builtin') return false;
-    if (themeFilter === 'ascii' && th.batch === 'builtin') return false;
+    if (themeFilter === 'ascii' && (th.batch === 'builtin' || th.batch === 'simple')) return false;
+    if (themeFilter === 'simple' && th.batch !== 'simple') return false;
     if (themeFilter === 'dark' && th.defaultMode !== 'dark') return false;
     if (themeFilter === 'light' && th.defaultMode !== 'light') return false;
     if (q && !`${th.name} ${th.desc} ${th.source} ${th.id}`.toLowerCase().includes(q)) return false;
@@ -1010,7 +1146,7 @@ function renderThemeGrid(forceRebuild = false) {
       const isSaved = !disabled && s.themeId === th.id;
       const isTrying = !disabled && tryThemeId === th.id;
       const pal = (th.pal && th.pal[mode]) || { bg: th.sw[0], panel: th.sw[1], acc: th.sw[2], acc2: th.sw[3] };
-      const tag = th.batch === 'builtin' ? 'Bawaan' : (th.batch === 'batch1' ? 'ASCII · B1' : (th.batch === 'batch2' ? 'ASCII · B2' : 'ASCII · B3'));
+      const tag = th.batch === 'builtin' ? 'Bawaan' : (th.batch === 'simple' ? 'Simpel' : (th.batch === 'batch1' ? 'ASCII · B1' : (th.batch === 'batch2' ? 'ASCII · B2' : 'ASCII · B3')));
       return `
         <div class="theme-card ${isSaved ? 'on' : ''} ${isTrying ? 'trying' : ''}" data-theme-id="${th.id}" title="${esc(th.name)} — ${esc(th.desc)}">
           <span class="theme-preview" style="background:${pal.bg}">
@@ -1069,14 +1205,7 @@ function renderStudioControls() {
   $('field-studio-avatar-radius').value = String(eff.avatarRadius);
   $('val-studio-avatar-radius').textContent = `${eff.avatarRadius}%`;
 
-  const wp = s.wallpaper;
-  if (wp && wp.url) {
-    $('wp-current-name').textContent = `Aktif (${wp.type === 'video' ? 'Video' : 'Gambar'}): ${wp.name}`;
-    $('btn-wp-clear').classList.remove('hidden');
-  } else {
-    $('wp-current-name').textContent = 'Belum ada wallpaper — upload gambar/video milikmu sendiri (PNG/JPG/WEBP/GIF/MP4/WEBM, maks 60MB).';
-    $('btn-wp-clear').classList.add('hidden');
-  }
+  renderWallpaperControls(targetId, th);
 
   const pauseBtn = $('btn-anim-pause');
   if (pauseBtn) {
@@ -1101,8 +1230,6 @@ function renderSettings() {
   renderStudioControls();
   $('field-language').value = s.language;
   $('field-poll-speed').value = s.pollSpeed;
-  $('field-auto-resleep').checked = !!s.autoResleep;
-  $('field-max-warm-views').value = (typeof s.maxWarmViews === 'number' ? s.maxWarmViews : 4);
   $('field-chat-prefix').checked = !!s.chatPrefix;
   $('field-pixel-companion').checked = s.pixelCompanion !== false;
   $('field-follow-model').checked = s.followModelAccent !== false;
@@ -1125,10 +1252,11 @@ function renderCompanionCodex() {
   const bondEl = $('codex-bond'), gridEl = $('codex-grid');
   if (!PC || !bondEl || !gridEl) return;
   const snap = PC.getBondSnapshot();
-  const cuDock = $('cu-pixel-companion');
-  const activeId = (cuDock && cuDock.dataset.provider) || 'muse';
+  // v0.4.4: Codex menampilkan spesies dengan XP terbanyak (quad tetap).
+  const activeId = (PC.SPECIES || ['clawd', 'cat', 'dragon', 'whale'])
+    .reduce((best, id) => ((snap.pets[id] || { xp: 0 }).xp > (snap.pets[best] || { xp: 0 }).xp ? id : best), 'clawd');
   const pet = snap.pets[activeId] || { xp: 0, lv: 1, title: 'Kenalan', progress: 0, nextMinXp: 30 };
-  const name = (PC.PROVIDER_NAMES && PC.PROVIDER_NAMES[activeId]) || activeId;
+  const name = (PC.SPECIES_NAMES && PC.SPECIES_NAMES[activeId]) || activeId;
   bondEl.innerHTML = `<span class="codex-lv">Lv ${pet.lv} · ${esc(pet.title)}</span><span>${esc(name)} · ${pet.xp} XP</span>`
     + `<span class="codex-bar"><i style="width:${Math.round((pet.progress || 0) * 100)}%"></i></span>`
     + `<span>${pet.nextMinXp ? `${pet.nextMinXp - pet.xp} XP lagi ke Lv ${pet.lv + 1}` : 'Level maks!'}</span>`;
@@ -1294,22 +1422,413 @@ $('btn-studio-reset').addEventListener('click', async () => {
   toast('Bentuk studio dikembalikan ke default tema ✓');
 });
 
+function applyLocalWallpaperPatch(id, patch) {
+  const s = state.settings || {};
+  const list = Array.isArray(s.wallpapers) ? s.wallpapers : [];
+  let updated = null;
+  for (let i = 0; i < list.length; i++) {
+    if (list[i] && list[i].id === id) {
+      list[i] = TL && TL.normalizeWallpaper ? TL.normalizeWallpaper({ ...list[i], ...patch }) : { ...list[i], ...patch };
+      updated = list[i];
+      break;
+    }
+  }
+  if (s.wallpaper && s.wallpaper.id === id) {
+    s.wallpaper = updated || (TL && TL.normalizeWallpaper ? TL.normalizeWallpaper({ ...s.wallpaper, ...patch }) : { ...s.wallpaper, ...patch });
+    updated = s.wallpaper;
+  }
+  return updated;
+}
+
+function saveWallpaperPatch(id, patch, immediate = false) {
+  if (!id || !patch || typeof patch !== 'object') return;
+  applyLocalWallpaperPatch(id, patch);
+  applyTheme();
+  pendingWpPatches[id] = { ...(pendingWpPatches[id] || {}), ...patch };
+  const commit = async () => {
+    delete wpPatchTimers[id];
+    const merged = pendingWpPatches[id];
+    delete pendingWpPatches[id];
+    if (!merged || !Object.keys(merged).length) return;
+    try {
+      if (window.hae && typeof window.hae.updateWallpaper === 'function') {
+        const r = await window.hae.updateWallpaper(id, merged);
+        if (r && r.ok && Array.isArray(r.wallpapers)) {
+          state.settings.wallpapers = r.wallpapers;
+          if (state.settings.wallpaper && state.settings.wallpaper.id === id && r.wallpaper) {
+            state.settings.wallpaper = r.wallpaper;
+          }
+        }
+      } else if (window.hae && typeof window.hae.setSettings === 'function') {
+        await window.hae.setSettings({ wallpaper: state.settings.wallpaper, wallpapers: state.settings.wallpapers });
+      }
+    } catch (_) {}
+  };
+  if (wpPatchTimers[id]) { clearTimeout(wpPatchTimers[id]); delete wpPatchTimers[id]; }
+  if (immediate) commit();
+  else wpPatchTimers[id] = setTimeout(commit, 120);
+}
+
+function renderWallpaperControls(targetId, th) {
+  const s = state.settings || {};
+  const themeName = th ? th.name : targetId;
+  const byTheme = (s.wallpaperByTheme && typeof s.wallpaperByTheme === 'object') ? s.wallpaperByTheme : {};
+  const list = Array.isArray(s.wallpapers) ? s.wallpapers : [];
+  const hasThemeOverride = Object.prototype.hasOwnProperty.call(byTheme, targetId);
+  const themeOverrideVal = hasThemeOverride ? byTheme[targetId] : null;
+  const activeWp = TL && TL.resolveActiveWallpaper
+    ? TL.resolveActiveWallpaper({ ...s, themeEnabled: true }, targetId)
+    : (s.wallpaper && s.wallpaper.url ? s.wallpaper : null);
+
+  const nameEl = $('wp-current-name');
+  const clearBtn = $('btn-wp-clear');
+  const overrideBar = $('wp-theme-override-bar');
+  const overrideText = $('wp-theme-override-text');
+  const controlsBox = $('wp-controls-box');
+
+  if (activeWp && activeWp.url) {
+    const kindLabel = TL && TL.getWallpaperKindLabel ? TL.getWallpaperKindLabel(activeWp) : (activeWp.type === 'video' ? 'Video' : 'Gambar');
+    const scopeSuffix = hasThemeOverride ? ` · Khusus ${themeName}` : '';
+    if (nameEl) nameEl.textContent = `Aktif (${kindLabel}): ${activeWp.name}${scopeSuffix}`;
+    if (clearBtn) clearBtn.classList.remove('hidden');
+  } else if (themeOverrideVal === 'none') {
+    if (nameEl) nameEl.textContent = `Dimatikan khusus untuk tema ${themeName}.`;
+    if (clearBtn) clearBtn.classList.add('hidden');
+  } else {
+    if (nameEl) nameEl.textContent = 'Belum ada wallpaper — upload gambar/GIF/video milikmu sendiri (PNG/JPG/WEBP/GIF/MP4/WEBM/MOV, maks 60MB).';
+    if (clearBtn) clearBtn.classList.add('hidden');
+  }
+
+  if (overrideBar && overrideText) {
+    if (themeOverrideVal === 'none') {
+      overrideBar.classList.remove('hidden');
+      overrideText.textContent = `Wallpaper dimatikan khusus untuk tema ${themeName}.`;
+    } else if (hasThemeOverride && activeWp) {
+      overrideBar.classList.remove('hidden');
+      overrideText.textContent = `Tema ${themeName} memakai wallpaper khusus: ${activeWp.name}`;
+    } else {
+      overrideBar.classList.add('hidden');
+    }
+  }
+
+  if (controlsBox) {
+    if (activeWp && activeWp.url) {
+      controlsBox.classList.remove('hidden');
+      const isVid = activeWp.type === 'video';
+      const isAnimImg = !isVid && !!(activeWp.animated || activeWp.format === 'gif');
+
+      const vidCtrl = $('wp-video-controls');
+      if (vidCtrl) vidCtrl.classList.toggle('hidden', !isVid);
+      if (isVid) {
+        const playBtn = $('btn-wp-play-pause');
+        if (playBtn) playBtn.textContent = activeWp.paused ? 'Putar Video' : 'Pause Video';
+        const muteBtn = $('btn-wp-mute');
+        if (muteBtn) muteBtn.textContent = activeWp.muted !== false ? 'Bisu (Mute)' : 'Suara Aktif';
+      }
+
+      const imgCtrl = $('wp-image-controls');
+      if (imgCtrl) imgCtrl.classList.toggle('hidden', isVid || isAnimImg);
+      const kbEl = $('field-wp-kenburns');
+      if (kbEl) kbEl.checked = activeWp.kenBurns !== false;
+
+      const scopeBadge = $('wp-scope-badge');
+      if (scopeBadge) scopeBadge.textContent = hasThemeOverride ? `Khusus ${themeName}` : 'Global';
+      const pinBtn = $('btn-wp-pin-theme');
+      if (pinBtn) pinBtn.textContent = hasThemeOverride ? 'Ikut Global' : `Kunci ke ${themeName}`;
+
+      const fitEl = $('field-wp-fit');
+      if (fitEl) fitEl.value = activeWp.fit === 'contain' ? 'contain' : 'cover';
+      const posEl = $('field-wp-position');
+      if (posEl) posEl.value = activeWp.position || 'center';
+
+      const blurVal = typeof activeWp.blur === 'number' ? activeWp.blur : 0;
+      const blurEl = $('field-wp-blur');
+      if (blurEl && document.activeElement !== blurEl) blurEl.value = String(blurVal);
+      const blurOut = $('val-wp-blur');
+      if (blurOut) blurOut.textContent = `${blurVal}px`;
+
+      const brightPct = Math.round((typeof activeWp.brightness === 'number' ? activeWp.brightness : 1) * 100);
+      const brightEl = $('field-wp-brightness');
+      if (brightEl && document.activeElement !== brightEl) brightEl.value = String(brightPct);
+      const brightOut = $('val-wp-brightness');
+      if (brightOut) brightOut.textContent = `${brightPct}%`;
+
+      const globalVeil = typeof s.veilOpacity === 'number' ? s.veilOpacity : 0.84;
+      const effVeil = typeof activeWp.veilOpacity === 'number' ? activeWp.veilOpacity : globalVeil;
+      const veilPct = Math.round(effVeil * 100);
+      const veilEl = $('field-wp-veil');
+      if (veilEl && document.activeElement !== veilEl) veilEl.value = String(veilPct);
+      const veilOut = $('val-wp-veil');
+      if (veilOut) veilOut.textContent = `${veilPct}%`;
+    } else {
+      controlsBox.classList.add('hidden');
+    }
+  }
+
+  const libBox = $('wp-library-box');
+  const libList = $('wp-library-list');
+  const libCount = $('wp-library-count');
+  if (libBox && libList) {
+    if (libCount) libCount.textContent = String(list.length);
+    if (!list.length) {
+      libBox.classList.add('hidden');
+      if (lastWpLibSig !== '') {
+        libList.innerHTML = '';
+        lastWpLibSig = '';
+      }
+      return;
+    }
+    libBox.classList.remove('hidden');
+    const globalId = s.wallpaper && s.wallpaper.id ? s.wallpaper.id : '';
+    const activeIdNow = activeWp && activeWp.id ? activeWp.id : '';
+    const sig = `${targetId}|${globalId}|${activeIdNow}|${themeOverrideVal || ''}|` + list.map((w) => `${w.id}:${w.type}:${w.format}:${w.name}:${w.url}`).join(';');
+    if (sig === lastWpLibSig) return;
+    lastWpLibSig = sig;
+    libList.innerHTML = list.map((w) => {
+      const kind = TL && TL.getWallpaperKindLabel ? TL.getWallpaperKindLabel(w) : (w.type === 'video' ? 'Video' : 'Gambar');
+      const badgeText = kind === 'Video' ? 'VIDEO' : (kind === 'GIF' ? 'GIF' : 'IMG');
+      const isCur = w.id === activeIdNow;
+      const isGlobal = w.id === globalId;
+      const isThemePinned = themeOverrideVal === w.id;
+      const tags = [];
+      if (isCur) tags.push('Aktif');
+      if (isThemePinned) tags.push(`Tema ${themeName}`);
+      else if (isGlobal) tags.push('Global');
+      const subText = [kind, ...tags].join(' · ');
+      const thumbHtml = w.type === 'video'
+        ? `<video src="${esc(w.url)}" muted playsinline preload="metadata"></video>`
+        : `<img src="${esc(w.url)}" alt="" />`;
+      return `
+        <div class="wp-lib-item${isCur ? ' is-active' : ''}" data-wp-id="${esc(w.id)}">
+          <div class="wp-lib-thumb">${thumbHtml}<span class="wp-lib-kind">${badgeText}</span></div>
+          <div class="wp-lib-meta">
+            <div class="wp-lib-name" title="${esc(w.name)}">${esc(w.name)}</div>
+            <div class="wp-lib-sub">${esc(subText)}</div>
+          </div>
+          <div class="wp-lib-actions">
+            <button type="button" class="btn btn-xs ${isGlobal && !hasThemeOverride ? 'btn-primary' : 'btn-ghost'}" data-wp-act="use" data-wp-id="${esc(w.id)}">Pakai</button>
+            <button type="button" class="btn btn-xs ${isThemePinned ? 'btn-primary' : 'btn-ghost'}" data-wp-act="theme" data-wp-id="${esc(w.id)}" title="Pasang khusus untuk tema ${esc(themeName)}">Tema Ini</button>
+            <button type="button" class="btn btn-xs btn-ghost" data-wp-act="delete" data-wp-id="${esc(w.id)}" title="Hapus wallpaper ini dari daftar">Hapus</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+}
+
 $('btn-wp-pick').addEventListener('click', async () => {
-  const r = await window.hae.pickWallpaper();
+  const tid = getDisplayThemeId();
+  const r = await window.hae.pickWallpaper({ scope: 'global', themeId: tid });
   if (!r || r.canceled) return;
   if (!r.ok) { toast(r.error || 'Gagal memuat wallpaper.'); return; }
   state.settings.wallpaper = r.wallpaper;
+  if (Array.isArray(r.wallpapers)) state.settings.wallpapers = r.wallpapers;
+  if (r.wallpaperByTheme) state.settings.wallpaperByTheme = r.wallpaperByTheme;
   applyTheme();
   renderStudioControls();
-  toast(`Live wallpaper dipasang: ${r.wallpaper.name} ✓`);
+  const kind = TL && TL.getWallpaperKindLabel ? TL.getWallpaperKindLabel(r.wallpaper) : 'Wallpaper';
+  toast(`Live wallpaper (${kind}) dipasang: ${r.wallpaper.name} ✓`);
 });
+
+if ($('btn-wp-pick-theme')) {
+  $('btn-wp-pick-theme').addEventListener('click', async () => {
+    const tid = getDisplayThemeId();
+    const th = TL ? TL.getThemeById(tid) : { name: tid };
+    const r = await window.hae.pickWallpaper({ scope: 'theme', themeId: tid });
+    if (!r || r.canceled) return;
+    if (!r.ok) { toast(r.error || 'Gagal memuat wallpaper.'); return; }
+    if (Array.isArray(r.wallpapers)) state.settings.wallpapers = r.wallpapers;
+    if (r.wallpaperByTheme) state.settings.wallpaperByTheme = r.wallpaperByTheme;
+    applyTheme();
+    renderStudioControls();
+    toast(`Wallpaper khusus tema ${th.name} dipasang: ${r.wallpaper.name} ✓`);
+  });
+}
+
 $('btn-wp-clear').addEventListener('click', async () => {
-  await window.hae.clearWallpaper();
-  state.settings.wallpaper = null;
+  const tid = getDisplayThemeId();
+  const r = await window.hae.clearWallpaper({ themeId: tid });
+  state.settings.wallpaper = (r && 'wallpaper' in r) ? r.wallpaper : null;
+  if (r && Array.isArray(r.wallpapers)) state.settings.wallpapers = r.wallpapers;
+  if (r && r.wallpaperByTheme) state.settings.wallpaperByTheme = r.wallpaperByTheme;
+  else if (state.settings.wallpaperByTheme) delete state.settings.wallpaperByTheme[tid];
   applyTheme();
   renderStudioControls();
-  toast('Live wallpaper dihapus');
+  toast('Live wallpaper dimatikan');
 });
+
+if ($('btn-wp-restore-theme')) {
+  $('btn-wp-restore-theme').addEventListener('click', async () => {
+    const tid = getDisplayThemeId();
+    if (state.settings.wallpaperByTheme) delete state.settings.wallpaperByTheme[tid];
+    applyTheme();
+    renderStudioControls();
+    if (window.hae.setThemeWallpaper) {
+      await window.hae.setThemeWallpaper(tid, null);
+    }
+    toast('Tema kembali mengikuti wallpaper global ✓');
+  });
+}
+
+if ($('btn-wp-play-pause')) {
+  $('btn-wp-play-pause').addEventListener('click', () => {
+    const wp = getEffectiveWallpaper();
+    if (!wp || wp.type !== 'video') return;
+    const nextPaused = !wp.paused;
+    saveWallpaperPatch(wp.id, { paused: nextPaused }, true);
+    renderStudioControls();
+  });
+}
+
+if ($('btn-wp-mute')) {
+  $('btn-wp-mute').addEventListener('click', () => {
+    const wp = getEffectiveWallpaper();
+    if (!wp || wp.type !== 'video') return;
+    const nextMuted = !(wp.muted !== false);
+    saveWallpaperPatch(wp.id, { muted: nextMuted }, true);
+    renderStudioControls();
+  });
+}
+
+if ($('field-wp-kenburns')) {
+  $('field-wp-kenburns').addEventListener('change', (e) => {
+    const wp = getEffectiveWallpaper();
+    if (!wp || wp.type !== 'image' || wp.animated || wp.format === 'gif') return;
+    saveWallpaperPatch(wp.id, { kenBurns: !!e.target.checked }, true);
+    renderStudioControls();
+  });
+}
+
+if ($('btn-wp-pin-theme')) {
+  $('btn-wp-pin-theme').addEventListener('click', async () => {
+    const tid = getDisplayThemeId();
+    const th = TL ? TL.getThemeById(tid) : { name: tid };
+    const byTheme = state.settings.wallpaperByTheme || {};
+    const wp = getEffectiveWallpaper(tid);
+    if (Object.prototype.hasOwnProperty.call(byTheme, tid)) {
+      delete byTheme[tid];
+      state.settings.wallpaperByTheme = byTheme;
+      applyTheme();
+      renderStudioControls();
+      if (window.hae.setThemeWallpaper) await window.hae.setThemeWallpaper(tid, null);
+      toast(`Tema ${th.name} kembali ikut wallpaper global`);
+    } else if (wp && wp.id) {
+      byTheme[tid] = wp.id;
+      state.settings.wallpaperByTheme = byTheme;
+      applyTheme();
+      renderStudioControls();
+      if (window.hae.setThemeWallpaper) await window.hae.setThemeWallpaper(tid, wp.id);
+      toast(`Wallpaper dikunci khusus untuk tema ${th.name} ✓`);
+    }
+  });
+}
+
+if ($('btn-wp-off-theme')) {
+  $('btn-wp-off-theme').addEventListener('click', async () => {
+    const tid = getDisplayThemeId();
+    const th = TL ? TL.getThemeById(tid) : { name: tid };
+    if (!state.settings.wallpaperByTheme) state.settings.wallpaperByTheme = {};
+    state.settings.wallpaperByTheme[tid] = 'none';
+    applyTheme();
+    renderStudioControls();
+    if (window.hae.setThemeWallpaper) await window.hae.setThemeWallpaper(tid, 'none');
+    toast(`Wallpaper dimatikan khusus untuk tema ${th.name}`);
+  });
+}
+
+if ($('field-wp-fit')) {
+  $('field-wp-fit').addEventListener('change', (e) => {
+    const wp = getEffectiveWallpaper();
+    if (!wp) return;
+    saveWallpaperPatch(wp.id, { fit: e.target.value }, true);
+  });
+}
+
+if ($('field-wp-position')) {
+  $('field-wp-position').addEventListener('change', (e) => {
+    const wp = getEffectiveWallpaper();
+    if (!wp) return;
+    saveWallpaperPatch(wp.id, { position: e.target.value }, true);
+  });
+}
+
+if ($('field-wp-blur')) {
+  $('field-wp-blur').addEventListener('input', (e) => {
+    const wp = getEffectiveWallpaper();
+    if (!wp) return;
+    const v = Math.max(0, Math.min(24, Number(e.target.value) || 0));
+    if ($('val-wp-blur')) $('val-wp-blur').textContent = `${v}px`;
+    saveWallpaperPatch(wp.id, { blur: v }, false);
+  });
+}
+
+if ($('field-wp-brightness')) {
+  $('field-wp-brightness').addEventListener('input', (e) => {
+    const wp = getEffectiveWallpaper();
+    if (!wp) return;
+    const pct = Math.max(30, Math.min(160, Number(e.target.value) || 100));
+    if ($('val-wp-brightness')) $('val-wp-brightness').textContent = `${pct}%`;
+    saveWallpaperPatch(wp.id, { brightness: Math.round(pct) / 100 }, false);
+  });
+}
+
+if ($('field-wp-veil')) {
+  $('field-wp-veil').addEventListener('input', (e) => {
+    const wp = getEffectiveWallpaper();
+    if (!wp) return;
+    const pct = Math.max(0, Math.min(92, Number(e.target.value) || 0));
+    if ($('val-wp-veil')) $('val-wp-veil').textContent = `${pct}%`;
+    saveWallpaperPatch(wp.id, { veilOpacity: Math.round(pct) / 100 }, false);
+  });
+}
+
+if ($('wp-library-list')) {
+  $('wp-library-list').addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-wp-act]');
+    if (!btn) return;
+    const act = btn.dataset.wpAct;
+    const id = btn.dataset.wpId;
+    const tid = getDisplayThemeId();
+    const th = TL ? TL.getThemeById(tid) : { name: tid };
+    if (!id) return;
+    if (act === 'use') {
+      const r = window.hae.selectWallpaper
+        ? await window.hae.selectWallpaper({ id, scope: 'global', themeId: tid })
+        : null;
+      if (r && r.ok) {
+        state.settings.wallpaper = r.wallpaper;
+        state.settings.wallpapers = r.wallpapers;
+        state.settings.wallpaperByTheme = r.wallpaperByTheme;
+        applyTheme();
+        renderStudioControls();
+        toast(`Wallpaper diganti: ${r.wallpaper ? r.wallpaper.name : ''} ✓`);
+      }
+    } else if (act === 'theme') {
+      const r = window.hae.selectWallpaper
+        ? await window.hae.selectWallpaper({ id, scope: 'theme', themeId: tid })
+        : null;
+      if (r && r.ok) {
+        state.settings.wallpapers = r.wallpapers;
+        state.settings.wallpaperByTheme = r.wallpaperByTheme;
+        applyTheme();
+        renderStudioControls();
+        toast(`Wallpaper dipasang khusus untuk tema ${th.name} ✓`);
+      }
+    } else if (act === 'delete') {
+      const r = window.hae.deleteWallpaper
+        ? await window.hae.deleteWallpaper(id)
+        : null;
+      if (r && r.ok) {
+        state.settings.wallpaper = r.wallpaper;
+        state.settings.wallpapers = r.wallpapers;
+        state.settings.wallpaperByTheme = r.wallpaperByTheme;
+        applyTheme();
+        renderStudioControls();
+        toast('Wallpaper dihapus dari daftar');
+      }
+    }
+  });
+}
 
 $('btn-anim-pause').addEventListener('click', async () => {
   const next = !state.settings.animPaused;
@@ -1352,10 +1871,6 @@ $('field-language').addEventListener('change', async (e) => {
 });
 $('field-poll-speed').addEventListener('change', (e) =>
   window.hae.setSettings({ pollSpeed: e.target.value }));
-$('field-auto-resleep').addEventListener('change', (e) =>
-  window.hae.setSettings({ autoResleep: e.target.checked }));
-$('field-max-warm-views').addEventListener('change', (e) =>
-  window.hae.setSettings({ maxWarmViews: Number(e.target.value) }));
 $('field-chat-prefix').addEventListener('change', (e) =>
   window.hae.setSettings({ chatPrefix: e.target.checked }));
 $('field-pixel-companion').addEventListener('change', (e) =>
@@ -1419,21 +1934,19 @@ function avatarHtml(name, avatar, cls = 'avatar', dotOn = null) {
   if (avatar) return `<span class="${cls} has-photo"><img src="${avatar}" alt="" />${dot}</span>`;
   return `<span class="${cls}" style="background:${colorFor(name || 'H')}">${initial(name || 'H')}${dot}</span>`;
 }
+// Kelas dot status tile akun (dipakai accountTileHtml saat build + saat
+// diffing update baris tanpa rebuild — harus selalu sama).
+function accountDotCls(a) {
+  if (a.sending || a.botState === 'working') return 'work';
+  if (a.kind === 'api') return a.verified ? 'on' : 'warn';
+  if (a.loginState === 'needs-login') return 'err';
+  if (a.loginState === 'pending') return 'warn';
+  if (a.loaded && a.ready) return 'on';
+  return '';
+}
+
 function accountTileHtml(a) {
-  let dotCls = '';
-  // v0.4.1: titik status ikut "bekerja" (berdenyut) saat akun sedang bekerja.
-  // v0.4.4-dev: botState probe DOM ikut — bukan cuma a.sending.
-  if (a.sending || a.botState === 'working') {
-    dotCls = 'work';
-  } else if (a.kind === 'api') {
-    dotCls = a.verified ? 'on' : 'warn';
-  } else if (a.loginState === 'needs-login') {
-    dotCls = 'err';
-  } else if (a.loginState === 'pending') {
-    dotCls = 'warn';
-  } else if (a.loaded && a.ready) {
-    dotCls = 'on';
-  }
+  const dotCls = accountDotCls(a);
   const dot = `<span class="dot ${dotCls}"></span>`;
   if (a.avatar) {
     return `<span class="prov-tile has-photo"><img src="${a.avatar}" alt="" />${dot}</span>`;
@@ -1535,10 +2048,10 @@ function applyMotionAndAccent() {
   const s = state.settings || {};
   document.body.dataset.motionLevel = s.motionLevel || 'standard';
   const showCompanion = s.pixelCompanion !== false;
-  for (const id of ['api-pixel-companion', 'cu-pixel-companion', 'cu-mini-crab']) {
-    const el = $(id);
-    if (el) el.classList.toggle('hidden', !showCompanion);
-  }
+  // v0.4.4: semua dock companion (quad CU + quad API + kepiting) ikut toggle.
+  document.querySelectorAll('.pixel-companion-dock').forEach((el) => {
+    el.classList.toggle('hidden', !showCompanion);
+  });
   // Accent "Follow Model" — hanya ubah aksen halus chat bar (--chat-accent), jangan ubah tema utama
   let activeModel = '';
   const active = state.accounts.find((a) => a.id === state.activeId);
@@ -1562,11 +2075,112 @@ function applyMotionAndAccent() {
   }
 }
 
+// Ubah textContent hanya kalau benar-benar berubah — menyentuh DOM =
+// layout ulang; saat probe 5 detik mendorong state baru, sebagian besar
+// baris tidak berubah dan harus dibiarkan tenang.
+function setTextIfChanged(el, txt) {
+  if (el && el.textContent !== txt) el.textContent = txt;
+}
+
+// v0.4.4 diffing sidebar (bug Hafiz 13 Des 08:03 WIB, video): sebelumnya
+// SETIAP state push yang mengubah listSig (botState, quota, seenAt —
+// seenAt berubah di tiap refresh kuota!) me-rebuild SELURUH daftar akun
+// lewat innerHTML: semua node baris dihancurkan + dibuat ulang, :hover
+// hilang sesaat, animasi/posisi berkedip, dan di mata Hafiz teks + bar
+// kuota "saling menimpa terus-menerus". Sekarang: rebuild penuh HANYA
+// kalau struktur berubah (tambah/hapus/urutan/pencarian/tema); perubahan
+// status/kuota di-update in-place per baris — node DOM, hover, dan kelas
+// drag (dragging/drag-over-*) tetap hidup. Kelas drag sengaja TIDAK
+// disentuh di sini supaya insert-line tidak hilang saat probe jalan.
+function updateAccountRowEl(row, a) {
+  const qi = getQuotaInfo(a);
+  row.classList.toggle('active', !!a.active);
+  row.classList.toggle('is-working', !!(a.sending || a.botState === 'working'));
+  row.classList.toggle('needs-you', !!a.needsYou);
+  const nameEl = row.querySelector('.account-name');
+  setTextIfChanged(nameEl, a.name);
+  if (nameEl && nameEl.title !== a.name) nameEl.title = a.name;
+  // Badge "Butuh kamu" — tambah/hapus hanya saat status berubah.
+  const nameRow = row.querySelector('.account-name-row');
+  let badge = row.querySelector('.needs-you-badge');
+  if (a.needsYou) {
+    const reason = a.needsYouReason || 'Butuh perhatian kamu';
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.className = 'needs-you-badge';
+      if (nameRow) nameRow.appendChild(badge);
+    }
+    setTextIfChanged(badge, 'Butuh kamu');
+    if (badge.title !== reason) badge.title = reason;
+  } else if (badge) {
+    badge.remove();
+  }
+  // Sub-line (selalu 1 baris + ellipsis, lihat styles.css).
+  setTextIfChanged(row.querySelector('.account-sub'), accountSubLine(a));
+  // Dot status di tile.
+  const dot = row.querySelector('.prov-tile .dot');
+  if (dot) {
+    const cls = `dot ${accountDotCls(a)}`;
+    if (dot.className !== cls) dot.className = cls;
+  }
+  const meta = row.querySelector('.account-meta');
+  // Mini bar kuota (A2) — tambah/hapus/ubah lebar hanya saat perlu.
+  const usedPct = (typeof qi.weeklyPct === 'number') ? qi.weeklyPct : qi.fiveHourPct;
+  let bar = row.querySelector('.acc-quota-bar');
+  if (typeof usedPct === 'number') {
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.className = 'acc-quota-bar';
+      const fill0 = document.createElement('div');
+      bar.appendChild(fill0);
+      if (meta) meta.insertBefore(bar, row.querySelector('.quota-extra'));
+    }
+    const barTitle = `Kuota terpakai ~${usedPct}%`;
+    if (bar.title !== barTitle) bar.title = barTitle;
+    const fill = bar.querySelector('.acc-quota-fill');
+    if (fill) {
+      const fillCls = `acc-quota-fill${usedPct >= 90 ? ' crit' : usedPct >= 75 ? ' warn' : ''}`;
+      if (fill.className !== fillCls) fill.className = fillCls;
+      const w = `${usedPct}%`;
+      if (fill.style.width !== w) fill.style.width = w;
+    }
+  } else if (bar) {
+    bar.remove();
+  }
+  // Teks token tambahan — tambah/hapus hanya saat berubah.
+  let extra = row.querySelector('.quota-extra');
+  if (qi.additionalTokensText) {
+    if (!extra) {
+      extra = document.createElement('div');
+      extra.className = 'quota-extra';
+      if (meta) meta.appendChild(extra);
+    }
+    setTextIfChanged(extra, qi.additionalTokensText);
+    if (extra.title !== qi.additionalTokensText) extra.title = qi.additionalTokensText;
+  } else if (extra) {
+    extra.remove();
+  }
+  // Tombol kuota kanan (hero + sub).
+  const hero = row.querySelector('.quota-hero');
+  if (hero) {
+    setTextIfChanged(hero, qi.hero);
+    const heroCls = `quota-hero${qi.state === 'stale' ? ' stale' : (qi.state === 'status-only' ? ' status-only' : '')}`;
+    if (hero.className !== heroCls) hero.className = heroCls;
+  }
+  setTextIfChanged(row.querySelector('.quota-sub'), qi.sub);
+}
+
 function render() {
   applyTheme();
   applyI18n();
   renderProfile();
   applyMotionAndAccent();
+  if ($('modal-settings') && !$('modal-settings').classList.contains('hidden')) {
+    const tid = getDisplayThemeId();
+    renderWallpaperControls(tid, TL ? TL.getThemeById(tid) : { id: tid, name: tid });
+  }
+  // v0.4.4: companion quad tetap (4 spesies) — tidak per akun/model,
+  // jadi tidak ada sync dock di sini (dock statis di index.html).
 
   const q = $('search').value.trim().toLowerCase();
   const list = $('account-list');
@@ -1594,14 +2208,27 @@ function render() {
     accounts.map((a) => [
       a.id, a.kind, a.provider, a.name, a.model || '', a.verified,
       a.avatar.length, a.avatar.slice(0, 32),
-      a.active, a.loaded, a.ready, a.sending, a.loginState,
+      a.active, a.loaded, a.ready, a.sending, a.botState, a.loginState,
       a.needsYou, a.needsYouReason || '',
       a.persona && a.persona.botName,
       a.quota && a.quota.pct, a.quota && a.quota.seenAt, a.quota && a.quota.statusText,
+      a.quota && a.quota.resetText, a.quota && a.quota.additionalTokensText,
+      a.quota && a.quota.fiveHourPct, a.quota && a.quota.weeklyPct,
+      a.quota && a.quota.extraUsedPercent, a.quota && a.quota.quotaNote,
       a.usage && a.usage.todayCostUsd, a.usage && a.usage.todayInTokens, a.usage && a.usage.todayOutTokens,
     ])]);
 
-  if (listSig !== render._listSig) {
+  // v0.4.4 diffing (bug 13 Des 08:03 WIB): listSig (semua field dinamis,
+  // termasuk seenAt yang berubah tiap refresh kuota) TIDAK BOLEH lagi
+  // memicu rebuild innerHTML — itu sumber layout thrash tiap probe 5
+  // detik. Rebuild penuh hanya kalau STRUKTUR berubah (daftar id/urutan,
+  // nama/model/avatar, pencarian, tema); sisanya diff in-place.
+  const listStructSig = JSON.stringify([q, state.settings.themeId,
+    accounts.map((a) => [a.id, a.kind, a.provider, a.name, a.model || '',
+      a.avatar.length, a.avatar.slice(0, 32)])]);
+
+  if (listStructSig !== render._listStructSig) {
+    render._listStructSig = listStructSig;
     render._listSig = listSig;
     if (accounts.length === 0) {
       list.innerHTML = `<div class="list-empty">${
@@ -1626,21 +2253,25 @@ function render() {
         const quotaBarHtml = (typeof usedPct === 'number')
           ? `<div class="acc-quota-bar" title="Kuota terpakai ~${usedPct}%"><div class="acc-quota-fill${usedPct >= 90 ? ' crit' : usedPct >= 75 ? ' warn' : ''}" style="width:${usedPct}%"></div></div>`
           : '';
+        const quotaExtraHtml = qi.additionalTokensText
+          ? `<div class="quota-extra" title="${esc(qi.additionalTokensText)}">${esc(qi.additionalTokensText)}</div>`
+          : '';
         const needsHtml = a.needsYou
           ? `<span class="needs-you-badge" title="${esc(a.needsYouReason || 'Butuh perhatian kamu')}">Butuh kamu</span>`
           : '';
         return `
-      <div class="account-item${enter} ${a.active ? 'active' : ''} ${a.needsYou ? 'needs-you' : ''}" data-id="${a.id}" draggable="${canDrag ? 'true' : 'false'}">
+      <div class="account-item${enter} ${a.active ? 'active' : ''} ${(a.sending || a.botState === 'working') ? 'is-working' : ''} ${a.needsYou ? 'needs-you' : ''}" data-id="${a.id}" draggable="${canDrag ? 'true' : 'false'}">
         <span class="drag-grip" title="Tarik untuk ubah urutan">⠿</span>
         ${accountTileHtml(a)}
         <div class="account-meta">
           <div class="account-name-row">
-            <span class="account-name">${esc(a.name)}</span>
+            <span class="account-name" title="${esc(a.name)}">${esc(a.name)}</span>
             <span class="kind-tag ${tagCls}">${tagText}</span>
             ${needsHtml}
           </div>
           <div class="account-sub">${esc(accountSubLine(a))}</div>
           ${quotaBarHtml}
+          ${quotaExtraHtml}
         </div>
         <button type="button" class="account-quota" data-act="quota" title="Klik untuk detail kuota / biaya">
           <div class="quota-hero${heroCls}">${esc(qi.hero)}</div>
@@ -1652,6 +2283,13 @@ function render() {
         </div>
       </div>`;
       }).join('');
+    }
+  } else {
+    // Struktur sama: update in-place, node DOM + hover + drag tetap hidup.
+    render._listSig = listSig;
+    for (const a of accounts) {
+      const row = list.querySelector(`.account-item[data-id="${CSS.escape(a.id)}"]`);
+      if (row) updateAccountRowEl(row, a);
     }
   }
 
@@ -1850,9 +2488,17 @@ async function openQuotaPopover(account, anchorEl) {
       html += `<p class="qp-note">Gemini Web hanya menampilkan status kerja (${esc(qi.hero)}). Kuota tidak disediakan oleh situsnya.</p>`;
     } else if (qi.state === 'known') {
       html += `<div class="qp-row"><span class="qp-label">Kuota terbaca</span><span class="qp-val mono">${esc(qi.hero)}</span></div>
+        <div class="qp-row"><span class="qp-label">Jendela 5-jam</span><span class="qp-val mono">${typeof qi.fiveHourPct === 'number' ? qi.fiveHourPct + '%' : esc(qi.hero)} · Reset ${esc(qi.fiveHourReset || '?')}</span></div>
+        <div class="qp-row"><span class="qp-label">Mingguan</span><span class="qp-val mono">${typeof qi.weeklyPct === 'number' ? qi.weeklyPct + '%' : esc(qi.hero)} · Reset ${esc(qi.weeklyReset || '?')}</span></div>
         <div class="qp-row"><span class="qp-label">Info</span><span class="qp-val">${esc(qi.sub)}</span></div>`;
+      if (qi.additionalTokensText) {
+        html += `<div class="qp-row qp-extra-row"><span class="qp-label">Token tambahan</span><span class="qp-val mono">${esc(qi.additionalTokensText)}</span></div>`;
+      }
     } else if (qi.state === 'stale') {
       html += `<p class="qp-note">Kuota disembunyikan situsnya. Terakhir kelihatan <strong>${esc(qi.hero)}</strong>, ${esc(qi.age)}.</p>`;
+      if (qi.additionalTokensText) {
+        html += `<div class="qp-row qp-extra-row"><span class="qp-label">Token tambahan</span><span class="qp-val mono">${esc(qi.additionalTokensText)}</span></div>`;
+      }
     } else {
       html += `<p class="qp-note">Situs ini gak buka kuota ke kita — tampil <strong>?</strong>. Buka halaman akun untuk cek langsung.</p>${quotaDiagLine(account.quotaDiag)}`;
     }
@@ -1985,21 +2631,133 @@ document.querySelectorAll('[data-web-prov]').forEach((btn) => {
   btn.addEventListener('click', () => selectWebProvider(btn.dataset.webProv));
 });
 
+// v0.4.4: isi kartu provider di dialog Tambah Akun dengan logo resmi HD
+// (bukan monogram hitam "Mu/Cl/Ge" — laporan Hafiz 13 Des 05:50 WIB).
+function renderProviderPickerLogos() {
+  if (typeof TL === 'undefined' || !TL || !TL.PROVIDER_LOGOS) return;
+  document.querySelectorAll('[data-logo-provider]').forEach((el) => {
+    const logo = TL.PROVIDER_LOGOS[el.dataset.logoProvider];
+    if (logo) {
+      el.style.color = logo.color;
+      el.innerHTML = logo.svg;
+      el.title = logo.name;
+    }
+  });
+}
+renderProviderPickerLogos();
+
+// v0.4.4: foto default akun baru = logo resmi provider (bukan huruf
+// monogram polos). Dipakai preview dialog saat akun belum punya foto.
+function defaultLogoAvatarHtml(accountOrModel, cls = 'avatar') {
+  let logo = null;
+  try {
+    if (typeof TL !== 'undefined' && TL && typeof TL.detectProviderLogo === 'function') {
+      logo = TL.detectProviderLogo(accountOrModel);
+    }
+  } catch (_) { logo = null; }
+  if (logo) return `<span class="${cls} has-logo" style="color:${logo.color}" title="${logo.name}">${logo.svg}</span>`;
+  return avatarHtml(typeof accountOrModel === 'string' ? accountOrModel : '?', '', cls);
+}
+
 function updateAccountPreview() {
   const account = state.accounts.find((a) => a.id === editingId);
   const name = $('field-name').value.trim() || (account && account.name) || '?';
   const avatar = accountDraftAvatar === null ? (account ? account.avatar : '') : accountDraftAvatar;
-  $('account-preview').outerHTML = avatarHtml(name, avatar, 'avatar profile-avatar-lg')
+  // Tanpa foto sendiri: preview pakai logo resmi provider (bukan "?").
+  $('account-preview').outerHTML = (avatar
+    ? avatarHtml(name, avatar, 'avatar profile-avatar-lg')
+    : defaultLogoAvatarHtml({ kind: 'web', provider: selectedWebProvider }, 'avatar profile-avatar-lg'))
     .replace('class="avatar', 'id="account-preview" class="avatar');
 
   const apiName = $('field-api-name').value.trim() || (account && account.name) || 'A';
-  $('api-account-preview').outerHTML = avatarHtml(apiName, avatar, 'avatar profile-avatar-lg')
+  $('api-account-preview').outerHTML = (avatar
+    ? avatarHtml(apiName, avatar, 'avatar profile-avatar-lg')
+    : defaultLogoAvatarHtml($('field-api-model').value.trim() || 'gpt-4o-mini', 'avatar profile-avatar-lg'))
     .replace('class="avatar', 'id="api-account-preview" class="avatar');
 }
 
+// Dropdown model custom (v0.4.4, 13 Des 06:00 WIB) — PENGGANTI <datalist>.
+// Penyebab bug "panah dropdown Model tidak bisa dipencet": Chromium
+// memfilter opsi datalist berdasarkan teks yang sudah terisi di input. Form
+// dibuka dengan nilai "gpt-4o-mini", sedangkan 10 model hasil Tes koneksi
+// (mis. bansos: claude-opus-5.5, deepseek-…, qwen4-max) tidak ada yang
+// mengandung teks itu → panah diklik, daftar kosong, kelihatan seperti
+// panah mati. Dropdown custom selalu menampilkan SEMUA model saat panah
+// diklik; mengetik baru memfilter.
+// Popup sengaja position:absolute di dalam wrapper field (BUKAN fixed):
+// .modal-backdrop memakai backdrop-filter, yang menjadikan backdrop
+// containing block untuk position:fixed — popup fixed bergeser ~40px dari
+// posisi hitungan dan keluar viewport. Absolute ikut scroll modal dan
+// tidak pernah salah tempat; arah buka (bawah/atas) dipilih dari ruang
+// kosong di dalam modal.
+function initModelDropdown({ inputId, popupId, arrowId, getModels, onPick }) {
+  const input = $(inputId), popup = $(popupId), arrow = $(arrowId);
+  if (!input || !popup || !arrow) return null;
+  const dd = { input, popup, arrow, open: false, getModels };
+  function placePicker() {
+    const r = input.getBoundingClientRect();
+    const modal = input.closest('.modal');
+    const mRect = modal ? modal.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+    const spaceBelow = mRect.bottom - r.bottom - 8;
+    const spaceAbove = r.top - mRect.top - 8;
+    const up = spaceBelow < 120 && spaceAbove > spaceBelow;
+    popup.classList.toggle('open-up', up);
+    popup.style.maxHeight = Math.max(80, Math.min(220, up ? spaceAbove : spaceBelow)) + 'px';
+  }
+  function renderList(filter) {
+    const models = dd.getModels();
+    const q = (filter || '').trim().toLowerCase();
+    const shown = q ? models.filter((m) => m.toLowerCase().includes(q)) : models;
+    if (!models.length) {
+      popup.innerHTML = '<div class="model-pick-empty">Belum ada daftar model — Tes koneksi dulu, baru pilih di sini.</div>';
+    } else if (!shown.length) {
+      popup.innerHTML = '<div class="model-pick-empty">Tidak ada model yang cocok. Hapus ketikan untuk melihat semua model.</div>';
+    } else {
+      popup.innerHTML = shown.map((m) => `<button type="button" class="model-pick-item" data-model="${esc(m)}" role="option">${esc(m)}</button>`).join('');
+    }
+    popup.querySelectorAll('.model-pick-item').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      input.value = b.dataset.model;
+      closePicker();
+      if (onPick) onPick(b.dataset.model);
+      input.focus();
+    }));
+  }
+  function openPicker(filter) {
+    renderList(typeof filter === 'string' ? filter : '');
+    placePicker();
+    popup.classList.remove('hidden');
+    dd.open = true;
+    arrow.setAttribute('aria-expanded', 'true');
+  }
+  function closePicker() {
+    popup.classList.add('hidden');
+    dd.open = false;
+    arrow.setAttribute('aria-expanded', 'false');
+  }
+  function togglePicker() { dd.open ? closePicker() : openPicker(); }
+  dd.openPicker = openPicker; dd.closePicker = closePicker; dd.renderList = renderList;
+  arrow.addEventListener('click', (e) => { e.stopPropagation(); togglePicker(); });
+  input.addEventListener('focus', () => { if (dd.getModels().length && !dd.open) openPicker(); });
+  input.addEventListener('input', () => { if (dd.open) renderList(input.value); else if (dd.getModels().length) openPicker(input.value); });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePicker(); });
+  document.addEventListener('click', (e) => {
+    if (dd.open && !popup.contains(e.target) && e.target !== input && e.target !== arrow) closePicker();
+  });
+  // Modal bisa di-scroll (overflow-y:auto) setelah popup dibuka — geser
+  // popup mengikuti input supaya tidak melayang di tempat yang salah.
+  document.addEventListener('scroll', () => { if (dd.open) placePicker(); }, true);
+  window.addEventListener('resize', () => { if (dd.open) placePicker(); });
+  modelDropdowns.push(dd);
+  return dd;
+}
+initModelDropdown({ inputId: 'field-api-model', popupId: 'api-form-model-picker', arrowId: 'btn-api-model-arrow', getModels: () => apiFormModels });
+initModelDropdown({ inputId: 'api-model-picker', popupId: 'api-active-model-picker', arrowId: 'btn-api-model-head-arrow', getModels: () => apiActiveModels });
+
 function populateApiFormDatalist(models) {
   apiFormModels = Array.isArray(models) ? models : [];
-  $('api-form-models').innerHTML = apiFormModels.map((m) => `<option value="${esc(m)}"></option>`).join('');
+  const dd = modelDropdowns.find((d) => d.input && d.input.id === 'field-api-model');
+  if (dd && dd.open) dd.renderList($('field-api-model').value);
 }
 
 function openAccountModal(account) {
@@ -2297,14 +3055,24 @@ function renderApiChatPanel(account) {
       renderApiTranscript(account);
     });
   } else if (document.activeElement !== $('api-model-picker')) {
-    $('api-model-picker').value = account.model || '';
+    // Jangan timpa pilihan model yang baru dipilih tapi belum di-Pakai:
+    // render ulang (mis. push probe 5 dtk / aktivasi ulang) tidak boleh
+    // mengembalikan input ke model tersimpan kalau input sedang memegang
+    // model valid lain dari cachedModels. Tanpa ini, pilih model ->
+    // render -> klik Pakai diam-diam menerapkan model LAMA.
+    const cur = $('api-model-picker').value;
+    if (cur === account.model || !apiActiveModels.includes(cur)) {
+      $('api-model-picker').value = account.model || '';
+    }
   }
 
   const models = account.cachedModels || [];
   const modelsSig = models.join('|');
   if (renderApiChatPanel._mSig !== modelsSig) {
     renderApiChatPanel._mSig = modelsSig;
-    $('api-active-models').innerHTML = models.map((m) => `<option value="${esc(m)}"></option>`).join('');
+    apiActiveModels = models;
+    const dd = modelDropdowns.find((d) => d.input && d.input.id === 'api-model-picker');
+    if (dd && dd.open) dd.renderList($('api-model-picker').value);
   }
 
   const folderText = account.projectDir
@@ -2339,9 +3107,10 @@ function renderApiChatPanel(account) {
   const pName = account.persona && account.persona.botName && account.persona.memory ? account.persona.botName : '';
   $('api-prism-persona').innerHTML = pName ? `${uiIconSvg('bot')}<span>${esc(pName)}</span>` : '';
   $('api-prism-persona').classList.toggle('hidden', !pName);
-  $('api-pixel-companion').classList.toggle('working', !!account.sending);
+  // v0.4.4: class .working + bubble untuk KEEMPAT spesies di slot API.
+  document.querySelectorAll('.api-composer-wrap .pixel-companion-dock').forEach((el) => el.classList.toggle('working', !!account.sending));
   if (window.HAE_PIXEL_COMPANION) window.HAE_PIXEL_COMPANION.noteWorking('api', !!account.sending);
-  $('api-pixel-bubble').textContent = account.sending ? 'lagi ngetik…' : 'siap bantu!';
+  document.querySelectorAll('.api-composer-wrap .pixel-bubble').forEach((el) => { el.textContent = account.sending ? 'lagi ngetik…' : 'siap bantu!'; });
   renderBottomLogoBar('api', account, !!account.sending);
   if (window.HAE_THEME_ENGINE) window.HAE_THEME_ENGINE.resizeAll();
 
@@ -2376,8 +3145,8 @@ function renderApiTranscript(account) {
       : m.status === 'error'
         ? `<span class="slot-err-text">${uiIconSvg('warn', 'ico-danger')} ${esc(m.error || 'Gagal membalas')}</span>`
         : m.status === 'stopped'
-          ? `${m.text ? esc(m.text).replace(/\n/g, '<br/>') + '<br/>' : ''}<span class="slot-stopped-text">Dihentikan oleh kamu.</span>`
-          : esc(m.text || '').replace(/\n/g, '<br/>');
+          ? `${m.text ? renderMarkdown(m.text) : ''}<span class="slot-stopped-text">Dihentikan oleh kamu.</span>`
+          : renderMarkdown(m.text || '');
 
     const rejHtml = Array.isArray(m.rejectedFiles) && m.rejectedFiles.length
       ? `<div class="slot-rejected-note">${uiIconSvg('warn', 'ico-warn')} File ditolak: ${m.rejectedFiles.map((r) => `${esc(r.file || r.token)} (${esc(r.reason)})`).join(', ')}</div>`
@@ -2737,9 +3506,10 @@ function updateCuPrismBar(targetsArg) {
     $('cu-prism-hint').textContent = '';
   }
   const anyWorking = state.accounts.some((a) => a.sending);
-  $('cu-pixel-companion').classList.toggle('working', anyWorking);
+  // v0.4.4: class .working + bubble untuk KEEMPAT spesies di Chat Utama.
+  document.querySelectorAll('.cu-composer-wrap .pixel-companion-dock').forEach((el) => el.classList.toggle('working', anyWorking));
   if (window.HAE_PIXEL_COMPANION) window.HAE_PIXEL_COMPANION.noteWorking('cu', anyWorking);
-  $('cu-pixel-bubble').textContent = anyWorking ? 'lagi bekerja…' : 'siap!';
+  document.querySelectorAll('.cu-composer-wrap .pixel-bubble').forEach((el) => { el.textContent = anyWorking ? 'lagi bekerja…' : 'siap!'; });
   renderBottomLogoBar('cu', apiAcc || webAcc || null, anyWorking);
   if (window.HAE_THEME_ENGINE) {
     window.HAE_THEME_ENGINE.setWorking(anyWorking);
@@ -2795,9 +3565,9 @@ function renderSlotHtml(turn, slot) {
   } else if (slot.status === 'error') {
     bodyHtml = `<span class="slot-err-text">${uiIconSvg('warn', 'ico-danger')} ${esc(slot.error || 'Gagal membalas.')}</span>`;
   } else if (slot.status === 'stopped') {
-    bodyHtml = `${slot.text ? esc(slot.text).replace(/\n/g, '<br/>') + '<br/>' : ''}<span class="slot-stopped-text">Dihentikan oleh kamu.</span>`;
+    bodyHtml = `${slot.text ? renderMarkdown(slot.text) : ''}<span class="slot-stopped-text">Dihentikan oleh kamu.</span>`;
   } else {
-    bodyHtml = esc(slot.text || '').replace(/\n/g, '<br/>');
+    bodyHtml = renderMarkdown(slot.text || '');
   }
 
   const rejHtml = Array.isArray(slot.rejectedFiles) && slot.rejectedFiles.length
@@ -2912,7 +3682,7 @@ function renderChatUtama(force = false) {
       ${avatarHtml(m.name, account ? account.avatar : '')}
       <div class="cu-them-body">
         <div class="cu-name">${esc(m.name)} <span class="cu-time">${fmtTime(m.ts)}</span></div>
-        <div class="cu-bubble">${esc(m.text).replace(/\n/g, '<br/>')}</div>
+        <div class="cu-bubble">${renderMarkdown(m.text)}</div>
       </div>
     </div>`;
   }).join('');
@@ -3160,22 +3930,33 @@ function renderDashQuotas() {
       </div>
       ${quotaDiagLine(a.quotaDiag)}`;
     } else {
+      const extraBar = typeof qi.extraUsedPercent === 'number' ? qi.extraUsedPercent : 0;
+      const extraRowHtml = qi.additionalTokensText
+        ? `<div class="dq-bar-row dq-extra-row">
+            <div class="dq-bar-head">
+              <span>Token tambahan</span>
+              <span class="mono">${esc(qi.additionalTokensText)}</span>
+            </div>
+            <div class="dq-track"><div class="dq-fill ${extraBar >= 90 ? 'crit' : extraBar >= 75 ? 'warn' : ''}" style="width:${extraBar}%"></div></div>
+          </div>`
+        : '';
       bodyHtml = `
         <div class="dq-bars">
           <div class="dq-bar-row">
             <div class="dq-bar-head">
               <span>${isApi ? 'Jendela 5-jam (est.)' : 'Jendela 5-jam'}</span>
-              <span class="mono"><strong>${bar5}%</strong> · reset ${esc(qi.fiveHourReset || '?')}</span>
+              <span class="mono"><strong>${bar5}%</strong> · Reset ${esc(qi.fiveHourReset || '?')}</span>
             </div>
             <div class="dq-track"><div class="dq-fill ${bar5 >= 90 ? 'crit' : bar5 >= 75 ? 'warn' : ''}" style="width:${bar5}%"></div></div>
           </div>
           <div class="dq-bar-row">
             <div class="dq-bar-head">
               <span>${isApi ? 'Mingguan (est.)' : 'Mingguan'}</span>
-              <span class="mono"><strong>${barW}%</strong> · reset ${esc(qi.weeklyReset || '?')}</span>
+              <span class="mono"><strong>${barW}%</strong> · Reset ${esc(qi.weeklyReset || '?')}</span>
             </div>
             <div class="dq-track"><div class="dq-fill ${barW >= 90 ? 'crit' : barW >= 75 ? 'warn' : ''}" style="width:${barW}%"></div></div>
           </div>
+          ${extraRowHtml}
         </div>
         ${isApi
           ? `<div class="dq-api-stats mono">Hari ini: ${fmtCostUsd(qi.cost || 0)} (${fmtTokens(qi.toks || 0)} tok)<br>Total: ${fmtCostUsd(qi.totalCost || 0)} (${fmtTokens(qi.totalToks || 0)} tok)</div>`
@@ -3212,6 +3993,30 @@ $('dash-quota-grid').addEventListener('click', async (e) => {
     toast(r && r.ok && typeof r.pct === 'number' ? `Kuota terbaca: ${r.pct}% ✓` : (r && r.note) || 'Kuota dicek ulang');
   }
 });
+
+// Monitor token ala referensi (v0.4.4, 13 Des 06:18 WIB) — tiru halaman
+// Monitor Muse Switcher: ringkasan + rata-rata, tombol "Cek token semua",
+// per akun: nama + foto, sisa token, tanggal reset, dicek jam, bar Gratis
+// + bar Tambahan terpisah, tombol Cek per akun. Data dari subscription.usage
+// (percentUsed + topupBalance + resetsAt) via getQuotaInfo.
+function fmtCheckedAt(ts) {
+  if (!ts) return 'belum dicek';
+  const d = new Date(ts);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+function monitorResetLabel(qi) {
+  const w = String(qi.weeklyReset || '').replace(/^Reset\s+/i, '').trim();
+  if (w && w !== '?' && w !== '—') return `Batas mingguan diatur ulang pada ${w}`;
+  const f = String(qi.fiveHourReset || '').replace(/^Reset\s+/i, '').trim();
+  if (f && f !== '?' && f !== '—') return `Reset 5-jam ${f}`;
+  return 'reset ?';
+}
+function monitorSisaText(a, qi) {
+  if (a.kind === 'api') return `Pemakaian hari ini ${fmtTokens(qi.toks || 0)} tok · ${fmtCostUsd(qi.cost || 0)}`;
+  if (typeof qi.topupBalance === 'number') return `Sisa ${fmtTokens(qi.topupBalance)} token tambahan`;
+  if (typeof qi.weeklyPct === 'number') return `Sisa ${100 - qi.weeklyPct}% paket gratis`;
+  return 'Sisa ?';
+}
 
 function renderDashMonitor() {
   const mon = state.monitor || {};
@@ -3256,22 +4061,59 @@ function renderDashMonitor() {
     listEl.innerHTML = '<div class="dash-empty">Belum ada akun untuk dimonitor.</div>';
     return;
   }
-  listEl.innerHTML = state.accounts.map((a) => {
+  // Ringkasan token ala referensi: total akun + rata-rata gratis/tambahan.
+  const infos = state.accounts.map((a) => ({ a, qi: getQuotaInfo(a) }));
+  const knownWeb = infos.filter(({ a, qi }) => a.kind === 'web'
+    && (qi.state === 'known' || qi.state === 'stale') && typeof qi.weeklyPct === 'number');
+  const avgFree = knownWeb.length
+    ? Math.round(knownWeb.reduce((s, { qi }) => s + qi.weeklyPct, 0) / knownWeb.length) : null;
+  const withTop = knownWeb.filter(({ qi }) => typeof qi.extraUsedPercent === 'number');
+  const avgTop = withTop.length
+    ? Math.round(withTop.reduce((s, { qi }) => s + qi.extraUsedPercent, 0) / withTop.length) : null;
+  const summaryText = knownWeb.length
+    ? `${state.accounts.length} akun terdaftar, Rata-rata gratis terpakai ${avgFree}% dari ${knownWeb.length} akun${avgTop !== null ? ` • tambahan ${avgTop}%` : ''}`
+    : `${state.accounts.length} akun terdaftar — kuota web belum terbaca, tekan "Cek token semua"`;
+  listEl.innerHTML = `
+    <div class="mon-token-summary">
+      <div class="mon-token-summary-text">${esc(summaryText)}</div>
+      <button type="button" class="btn btn-primary btn-xs btn-with-icon" data-mon-check-all>${uiIconSvg('refresh')}<span>Cek token semua</span></button>
+    </div>
+    ${infos.map(({ a, qi }) => {
     const ws = getWorkStatus(a);
-    const qi = getQuotaInfo(a);
     const statCls = ws.code === 'working' ? 'st-work' : ws.code === 'hibernated' ? 'st-sleep' : 'st-idle';
+    const isApi = a.kind === 'api';
+    const isStatusOnly = qi.state === 'status-only';
+    const freePct = typeof qi.weeklyPct === 'number' ? qi.weeklyPct
+      : (typeof qi.fiveHourPct === 'number' ? qi.fiveHourPct : null);
+    const topPct = typeof qi.extraUsedPercent === 'number' ? qi.extraUsedPercent : null;
+    const barCls = (p) => (p >= 90 ? 'crit' : p >= 75 ? 'warn' : '');
+    let barsHtml = '';
+    if (isStatusOnly) {
+      barsHtml = '<div class="mon-token-note">Hanya status kerja — situsnya tidak menyediakan kuota.</div>';
+    } else if (qi.state === 'unknown') {
+      barsHtml = `<div class="mon-token-note">Kuota belum terbaca — tekan Cek untuk membaca dari slot.</div>${quotaDiagLine(a.quotaDiag)}`;
+    } else {
+      barsHtml = `<div class="mon-token-bars">
+          <div class="mon-bar-row"><span class="mon-bar-label">Gratis</span><div class="dq-track"><div class="dq-fill ${freePct === null ? '' : barCls(freePct)}" style="width:${freePct === null ? 0 : freePct}%"></div></div><span class="mono mon-bar-val">${freePct === null ? '?' : freePct + '%'}</span></div>
+          <div class="mon-bar-row"><span class="mon-bar-label">Tambahan</span><div class="dq-track"><div class="dq-fill ${topPct === null ? '' : barCls(topPct)}" style="width:${topPct === null ? 0 : topPct}%"></div></div><span class="mono mon-bar-val">${topPct === null ? '—' : topPct + '%'}</span></div>
+          ${qi.additionalTokensText ? `<div class="mon-token-extra">${esc(qi.additionalTokensText)}</div>` : ''}
+        </div>`;
+    }
     return `<div class="mon-row">
       ${accountTileHtml(a)}
       <div class="mon-meta">
         <div class="mon-name">
           ${esc(a.name)}
-          <span class="kind-tag ${a.kind === 'api' ? 'api' : 'web'}">${a.kind === 'api' ? 'API' : 'WEB'}</span>
-          <span class="mon-status ${statCls}">${esc(ws.label)}</span>
+          <span class="kind-tag ${isApi ? 'api' : 'web'}">${isApi ? 'API' : 'WEB'}</span>
+          <span class="mon-status ${statCls}">${esc(ws.shortLabel)}</span>
           ${a.needsYou ? `<span class="needs-you-badge" title="${esc(a.needsYouReason || '')}">Butuh kamu</span>` : ''}
         </div>
         <div class="mon-sub">Terakhir aktif: <strong>${esc(ws.lastActive)}</strong> · Kuota: <span class="mono">${esc(qi.hero)}</span> (${esc(qi.sub)})</div>
+        ${isStatusOnly ? '' : `<div class="mon-token-line">${esc(monitorSisaText(a, qi))} • ${esc(monitorResetLabel(qi))} • dicek ${esc(fmtCheckedAt(qi.seenAt))}</div>`}
+        ${barsHtml}
       </div>
       <div class="mon-actions">
+        ${!isApi ? `<button type="button" class="btn btn-primary btn-xs btn-with-icon" data-mon-check="${a.id}">${uiIconSvg('refresh')}<span>Cek</span></button>` : ''}
         ${a.needsYou ? `<button type="button" class="btn btn-accent btn-xs btn-with-icon" data-mon-ack="${a.id}">${uiIconSvg('check')}<span>Selesai</span></button>` : ''}
         ${a.kind === 'web'
           ? (a.loaded
@@ -3282,10 +4124,24 @@ function renderDashMonitor() {
         <button type="button" class="btn btn-ghost btn-xs btn-with-icon" data-mon-reset="${a.id}">${uiIconSvg('refresh')}<span>Reset</span></button>
       </div>
     </div>`;
-  }).join('');
+    }).join('')}`;
 }
 
 $('dash-account-monitor-list').addEventListener('click', async (e) => {
+  const checkAll = e.target.closest('[data-mon-check-all]');
+  if (checkAll) {
+    checkAll.disabled = true;
+    const r = await window.hae.refreshAllQuotas();
+    checkAll.disabled = false;
+    toast(r && r.ok ? 'Semua kuota dicek ulang ✓' : (r && r.note) || 'Pengecekan semua kuota selesai');
+    return;
+  }
+  const chk = e.target.closest('[data-mon-check]');
+  if (chk) {
+    const r = await window.hae.refreshWebQuota(chk.dataset.monCheck);
+    toast(r && r.ok && typeof r.pct === 'number' ? `Kuota terbaca: ${r.pct}% ✓` : (r && r.note) || 'Kuota dicek ulang');
+    return;
+  }
   const ack = e.target.closest('[data-mon-ack]');
   if (ack) { await window.hae.ackNeedsYou(ack.dataset.monAck); toast('Status "Butuh kamu" diselesaikan ✓'); return; }
   const wake = e.target.closest('[data-mon-wake]');
@@ -3791,19 +4647,27 @@ function renderPrismQuotaPopupBody() {
         }
         const p5 = qi.fiveHourPct || 0;
         const pw = qi.weeklyPct || 0;
+        const pExtra = typeof qi.extraUsedPercent === 'number' ? qi.extraUsedPercent : 0;
+        const extraHtml = qi.additionalTokensText
+          ? `<div class="pq-bar-row pq-extra-row">
+              <span>Token tambahan</span><span class="mono">${esc(qi.additionalTokensText)}</span>
+            </div>
+            <div class="dq-track"><div class="dq-fill ${pExtra >= 90 ? 'crit' : pExtra >= 75 ? 'warn' : ''}" style="width:${pExtra}%"></div></div>`
+          : '';
         return `<div class="pq-pool">
           <div class="pq-pool-head">
             <strong>${esc(a.name)}</strong>
             <span class="health-pill ${healthCls}">${esc(qi.health)}</span>
           </div>
           <div class="pq-bar-row">
-            <span>5-Hour Window</span><span class="mono">${p5}% · ${esc(qi.fiveHourReset || '?')}</span>
+            <span>5-Hour Window</span><span class="mono">${p5}% · Reset ${esc(qi.fiveHourReset || '?')}</span>
           </div>
           <div class="dq-track"><div class="dq-fill ${p5 >= 90 ? 'crit' : p5 >= 75 ? 'warn' : ''}" style="width:${p5}%"></div></div>
           <div class="pq-bar-row">
-            <span>Weekly</span><span class="mono">${pw}% · ${esc(qi.weeklyReset || '?')}</span>
+            <span>Weekly</span><span class="mono">${pw}% · Reset ${esc(qi.weeklyReset || '?')}</span>
           </div>
           <div class="dq-track"><div class="dq-fill ${pw >= 90 ? 'crit' : pw >= 75 ? 'warn' : ''}" style="width:${pw}%"></div></div>
+          ${extraHtml}
           <div class="pq-pool-sub mono">${a.kind === 'api'
             ? `Hari ini ${fmtCostUsd(qi.cost || 0)} · ${fmtTokens(qi.toks || 0)} tok`
             : (qi.state === 'stale' ? `Data basi · ${esc(qi.age)}` : `Terbaca ${esc(qi.age || 'baru saja')}`)}</div>
@@ -3821,6 +4685,17 @@ function renderPrismQuotaPopupBody() {
     const heat = (mon.heatmap30 && mon.heatmap30.length)
       ? mon.heatmap30
       : Array.from({ length: 30 }, () => ({ dateKey: '', count: 0, level: 0 }));
+    const webSummaryRows = accs
+      .filter((a) => a.kind === 'web')
+      .map((a) => {
+        const qi = getQuotaInfo(a);
+        if (qi.state !== 'known' && qi.state !== 'stale') return '';
+        const parts = [`${qi.hero}`, `Reset ${qi.weeklyReset || '?'}`];
+        if (qi.additionalTokensText) parts.push(qi.additionalTokensText);
+        return `<div class="pq-ov-web-row"><span>${esc(a.name)}</span><span class="mono">${esc(parts.join(' · '))}</span></div>`;
+      })
+      .filter(Boolean)
+      .join('');
     bodyHtml = `
       <div class="pq-ov-grid">
         <div class="pq-ov-stat"><span>Sessions</span><strong class="mono">${mon.totalSessions || 0}</strong></div>
@@ -3828,6 +4703,7 @@ function renderPrismQuotaPopupBody() {
         <div class="pq-ov-stat"><span>Total Tokens</span><strong class="mono">${fmtTokens(mon.totalTokens || 0)}</strong></div>
         <div class="pq-ov-stat"><span>Active Days</span><strong class="mono">${mon.activeDays || 0}</strong></div>
       </div>
+      ${webSummaryRows ? `<div class="pq-ov-web">${webSummaryRows}</div>` : ''}
       <div class="pq-fav">Model favorit: <strong class="mono">${esc(mon.favoriteModel || '-')}</strong></div>
       <div class="pq-heat-label">Aktivitas 30 Hari</div>
       <div class="pq-heatmap">
@@ -3883,7 +4759,7 @@ if (window.HAE_PIXEL_COMPANION) window.HAE_PIXEL_COMPANION.init();
 window.addEventListener('hae:companion-bond', (e) => {
   const d = (e && e.detail) || {};
   if (d.leveledUp && window.HAE_PIXEL_COMPANION) {
-    const name = (window.HAE_PIXEL_COMPANION.PROVIDER_NAMES || {})[d.providerId] || d.providerId;
+    const name = (window.HAE_PIXEL_COMPANION.SPECIES_NAMES || {})[d.speciesId || d.providerId] || (d.speciesId || d.providerId);
     const lv = (window.HAE_PIXEL_COMPANION.BOND_LEVELS || []).find((l) => l.lv === d.leveledUp);
     toast(`Companion ${name} naik ke Level ${d.leveledUp}${lv ? ` (${lv.title})` : ''}!`);
   }
@@ -3911,5 +4787,20 @@ if (window.HAE_THEME_ENGINE) {
     },
   });
 }
-window.hae.onState((s) => { state = s; render(); });
+window.hae.onState((s) => {
+  state = s;
+  for (const [wid, patch] of Object.entries(pendingWpPatches)) {
+    if (patch && Object.keys(patch).length) applyLocalWallpaperPatch(wid, patch);
+  }
+  render();
+});
 window.hae.getState().then((s) => { state = s; render(); });
+
+// v0.4.4: Dashboard realtime — label relatif ("Terakhir aktif: 6m lalu",
+// "Terbaca 2m lalu") dihitung saat render; tanpa tick, label itu beku
+// sampai ada state push baru (jawaban pertanyaan Hafiz 13 Des 05:50 WIB:
+// "ini real time kah?"). Angka KPI/kuota/status sendiri sudah live via
+// pushState (probe 5 detik + intercept subscription.usage + timer kuota
+// 60 detik di main); tick 30 detik ini khusus membuat label relatif
+// berdetak sendiri saat dashboard terbuka.
+setInterval(() => { if (state.dashboardOpen) renderDashboard(); }, 30000);

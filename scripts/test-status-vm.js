@@ -13,7 +13,14 @@ const http = require('http');
 const path = require('path');
 const assert = require('assert');
 const { app, WebContentsView } = require('electron');
-const { botStatusProbeScript, rafWatchdogScript, resumeReflowScript } = require('../status-logic');
+const {
+  botStatusProbeScript,
+  rafWatchdogScript,
+  resumeReflowScript,
+  slotKeepAliveInitScript,
+  wakeAndSettleScript,
+  museSessionKeepAliveScript,
+} = require('../status-logic');
 const { quotaInterceptScript } = require('../quota-logic');
 
 const WORKING_HTML = `<!doctype html><html><head><meta charset="utf-8"></head><body>
@@ -45,7 +52,19 @@ const AUTH_HTML = `<!doctype html><html><head><meta charset="utf-8"></head><body
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
+  let vmWakeHits = 0;
   const server = http.createServer((req, res) => {
+    if (req.url === '/api/session') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: 'assigned', vm_id: 'vm-test-1', vm_state: 'RUNNING' }));
+      return;
+    }
+    if (req.url === '/api/hatch/vm/wake' && req.method === 'POST') {
+      vmWakeHits++;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
     if (req.url === '/api/subscription/usage') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
@@ -112,8 +131,22 @@ async function main() {
     check('quotaIntercept VM: halaman sendiri baca usage 86',
       (await evalJs(`(() => document.getElementById('usage-out').textContent)()`)) === 'usage:86');
 
-    // 4. Resume reflow jalan tanpa error.
+    // 4. Resume reflow + keep-alive visibility/WebSocket guard + wake nudge + Muse session/VM keep-alive.
     check('resumeReflow VM: ok', (await evalJs(resumeReflowScript())).ok === true);
+    const ka1 = await evalJs(slotKeepAliveInitScript());
+    const ka2 = await evalJs(slotKeepAliveInitScript());
+    check('slotKeepAliveInit VM: terpasang + idempotent',
+      ka1.ok === true && ka1.already === false && ka2.already === true);
+    const visCheck = await evalJs('(() => ({ hidden: document.hidden, vis: document.visibilityState }))()');
+    check('slotKeepAliveInit VM: document.hidden=false & visibilityState=visible',
+      visCheck.hidden === false && visCheck.vis === 'visible', JSON.stringify(visCheck));
+    const wakeRes = await evalJs(wakeAndSettleScript());
+    check('wakeAndSettle VM: ok & tidak false-positive connecting',
+      wakeRes && wakeRes.ok === true && wakeRes.connecting === false, JSON.stringify(wakeRes));
+    const sessKa = await evalJs(museSessionKeepAliveScript());
+    check('museSessionKeepAlive VM: GET /api/session + POST /api/hatch/vm/wake sukses',
+      sessKa && sessKa.ok === true && sessKa.vmId === 'vm-test-1' && sessKa.wakeRequested === true && vmWakeHits === 1,
+      `sessKa=${JSON.stringify(sessKa)} vmWakeHits=${vmWakeHits}`);
 
     // 5. Tanpa tombol Stop -> idle.
     await loadPage(`${base}/idle`);

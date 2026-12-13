@@ -51,7 +51,7 @@
   --topbar-h: 60px;
 }
 
-/* Default semantik & ikon kontras tinggi untuk mode terang/gelap (semua 25 tema) */
+/* Default semantik & ikon kontras tinggi untuk mode terang/gelap (semua 28 tema) */
 body[data-theme="light"] {
   --green: #047857;
   --amber: #b45309;
@@ -356,18 +356,23 @@ body[data-theme-id="neo"] .about-logo { background: var(--accent); }
 }
 .search-wrap input::placeholder { color: var(--muted); }
 
-.account-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 2px 4px 2px 2px;
-  /* v0.4.3, 12 Des 23:xx WIB — "bar abu-abu kosong" di atas profile card:
-     BUKAN elemen spacer/divider — itu baris akun ASLI yang terpotong
-     setengah oleh tepi bawah kontainer scroll (flex:1, tinggi viewport),
-     jadi kelihatan seperti bar kosong tak penting. Barisnya penting
-     (akun beneran), jadi TIDAK dihapus; ujung bawah list di-fade ~36px
-     supaya baris terpotong larut ke background sidebar, bukan berakhir
-     di garis keras yang terbaca sebagai bar abu-abu. Fade panjang-tetap
-     (calc) supaya tidak tergantung tinggi jendela; kalau list tidak
-     overflow, tidak ada yang berubah secara visual. */
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent 100%);
+.account-list { flex: 1; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 6px; padding: 2px 4px 10px 2px;
+  /* v0.4.4, 13 Des 05:44 WIB — "bar abu-abu kosong" di atas profile card,
+     HAPUS sesuai perintah Hafiz (sudah 2x diminta). Temuan:
+     - BUKAN divider grup akun: tidak ada elemen divider/pemisah di kode
+       (tidak ada grup "Akun Saya / Akun AI" di mana pun).
+     - BUKAN baris akun kepotong: probe VM 2 akun = list cuma berisi 2
+       .account-item, tidak overflow, area bawah list transparan.
+     - Bar duduk TEPAT di tepi bawah #account-list (y 450-456, list bawah
+       ~456), ~7px, warna thumb scrollbar — yaitu scrollbar HORIZONTAL
+       kontainer scroll (overflow-y:auto -> overflow-x ikut auto; bayangan
+       hard-shadow akun aktif + dot tile bisa membuat konten 1-2px lebih
+       lebar). Karena itu: overflow-x: hidden (bunuh scrollbar horizontal),
+       mask fade bawah DIHAPUS (tidak menyelesaikan apa-apa, malah bikin
+       zona 36px di bawah list terlihat seperti band), scroll-snap supaya
+       baris tidak pernah berhenti terpotong di tengah. */
+  scroll-snap-type: y proximity;
+  scroll-padding-bottom: 10px;
 }
 .account-list::-webkit-scrollbar { width: 6px; }
 .account-list::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 3px; }
@@ -380,11 +385,21 @@ body[data-theme-id="neo"] .about-logo { background: var(--accent); }
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s, transform 0.1s, box-shadow 0.15s;
   position: relative;
+  scroll-snap-align: start;
 }
 .account-item:hover { background: var(--hover); }
+/* BUG 13 Des 08:02-08:03 WIB (video Hafiz): hover di BATAS antar baris
+   bikin baris berkedip/bertumpuk. Penyebab: translate(-1px,-1px) saat
+   hover menggeser baris ke atas 1px — batas antar baris ikut bergeser di
+   bawah kursor yang diam, hover pindah ke baris tetangga, baris itu ikut
+   bergeser, hover balik lagi — osilasi ~0.1 detik (durasi transition)
+   yang terlihat sebagai kedip terus-menerus. Perbaikan: hover/active
+   TIDAK BOLEH menggeser posisi baris sama sekali — umpan balik hover
+   cukup lewat background/border/shadow. Aturan yang sama di .btn /
+   .nav-item / .theme-card tidak diubah (bukan daftar rapat). */
 body[data-theme-id="neo"] .account-item:hover {
   border-color: var(--ink); background: var(--panel);
-  box-shadow: var(--hard-shadow-sm); transform: translate(-1px, -1px);
+  box-shadow: var(--hard-shadow-sm);
 }
 .account-item.active {
   background: var(--hover-strong);
@@ -392,7 +407,7 @@ body[data-theme-id="neo"] .account-item:hover {
 }
 body[data-theme-id="neo"] .account-item.active {
   background: var(--panel); border-color: var(--ink);
-  box-shadow: var(--hard-shadow-sm); transform: translate(-1px, -1px);
+  box-shadow: var(--hard-shadow-sm);
 }
 .avatar {
   width: 38px; height: 38px; border-radius: 50%;
@@ -416,7 +431,18 @@ body[data-theme-id="neo"] .avatar { border: 2px solid var(--ink); border-radius:
 .account-meta { flex: 1; min-width: 0; }
 .account-name { font-size: 14px; font-weight: var(--font-weight-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .account-status { font-size: 11.5px; color: var(--muted); margin-top: 1px; }
-.account-actions { display: none; gap: 2px; }
+.account-actions {
+  /* BUG 13 Des 07:56 WIB: aksi hover dulu in-flow (display:flex) sementara
+     tombol kuota display:none saat hover — lebar kolom .account-meta
+     berubah-ubah tiap hover / tiap re-render, sub-line membungkus lalu
+     menabrak baris di bawahnya. Sekarang aksi melayang (absolute) di atas
+     slot tombol kuota dan tombol kuota cuma visibility:hidden (slot 92px
+     tetap dipertahankan): lebar meta TIDAK PERNAH berubah saat hover,
+     re-render, atau status working <-> idle berubah. */
+  display: none; gap: 2px;
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  z-index: 2; background: var(--panel); border-radius: 8px; padding: 2px;
+}
 .account-item:hover .account-actions { display: flex; }
 .icon-btn {
   background: none; border: none; color: var(--muted);
@@ -563,6 +589,45 @@ body[data-theme-id="neo"] .step-num { background: var(--accent-3); color: #1d1d1
   border-color: var(--accent);
   box-shadow: var(--hard-shadow-sm);
 }
+
+/* Dropdown model custom (v0.4.4, 13 Des 06:00 WIB) — pengganti <datalist>.
+   Datalist Chromium memfilter opsi berdasarkan teks input, jadi panah
+   tampak mati kalau nilai terisi (gpt-4o-mini) tidak cocok dengan model
+   hasil Tes koneksi. Dropdown ini selalu menampilkan SEMUA model. */
+.model-field-wrap { position: relative; display: flex; }
+.model-field-wrap .mono { flex: 1; min-width: 0; padding-right: 34px; }
+.model-picker-wrap { position: relative; }
+.model-picker-wrap .api-model-input { padding-right: 30px; }
+.model-arrow-btn {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  width: 26px; height: 26px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--muted); font-size: 14px; line-height: 1;
+  cursor: pointer; display: flex; align-items: center; justify-content: center;
+  flex: none; padding: 0;
+}
+.model-arrow-btn:hover { background: var(--panel-2); color: var(--text); }
+.model-arrow-btn[aria-expanded="true"] { color: var(--accent); }
+.model-picker {
+  position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 200;
+  overflow-y: auto;
+  /* v0.4.4, 13 Des 07:47 WIB — BUG "dropdown ketimpa": background lama
+     var(--surface) TIDAK PERNAH didefinisikan di tema mana pun, jadi
+     picker transparan dan daftar model menimpa field + tombol di bawahnya
+     (teks bertumpuk, tombol sulit dipencet). --panel tidak bisa dipakai:
+     di tema Liquid Glass panel = rgba (0.46/0.52) alias tembus pandang.
+     --bg solid hex di semua 28 tema, jadi dropdown selalu opak. */
+  background: var(--bg); color: var(--text);
+  border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0,0,0,.28);
+}
+.model-picker.open-up { top: auto; bottom: calc(100% + 4px); }
+.model-pick-item {
+  display: block; width: 100%; text-align: left; padding: 8px 10px;
+  background: none; border: 0; cursor: pointer; font: inherit; color: inherit;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.model-pick-item:hover, .model-pick-item:focus-visible { background: var(--panel-2); outline: none; }
+.model-pick-empty { padding: 10px 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 20px; }
 .check-row { display: flex; gap: 9px; align-items: flex-start; font-size: 13.5px; color: var(--muted); line-height: 1.5; cursor: pointer; }
 .check-row input { margin-top: 2px; accent-color: var(--accent); width: 16px; height: 16px; }
@@ -750,6 +815,27 @@ body[data-theme-id="neo"] .cu-chip.on { background: var(--accent); color: var(--
 body[data-theme-id="neo"] .cu-msg.me .cu-bubble { color: var(--on-accent); }
 .cu-msg.them .cu-bubble { border-bottom-left-radius: 5px; }
 .cu-msg.system .cu-bubble { color: var(--muted); font-size: 13px; }
+
+/* Markdown di bubble balasan bot (v0.4.4, marked + DOMPurify). */
+.cu-bubble p { margin: 0 0 8px; }
+.cu-bubble p:last-child { margin-bottom: 0; }
+.cu-bubble h1, .cu-bubble h2, .cu-bubble h3, .cu-bubble h4 { margin: 10px 0 6px; line-height: 1.35; font-weight: 800; }
+.cu-bubble h1 { font-size: 17px; } .cu-bubble h2 { font-size: 16px; } .cu-bubble h3 { font-size: 15px; } .cu-bubble h4 { font-size: 14px; }
+.cu-bubble h1:first-child, .cu-bubble h2:first-child, .cu-bubble h3:first-child, .cu-bubble p:first-child { margin-top: 0; }
+.cu-bubble ul, .cu-bubble ol { margin: 4px 0 8px; padding-left: 20px; }
+.cu-bubble li { margin: 2px 0; }
+.cu-bubble li::marker { color: var(--accent); }
+.cu-bubble code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
+.cu-bubble pre { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; overflow-x: auto; margin: 6px 0 10px; white-space: pre; }
+.cu-bubble pre code { background: none; border: 0; padding: 0; font-size: 12.5px; }
+.cu-bubble blockquote { margin: 6px 0 10px; padding: 6px 12px; border-left: 3px solid var(--accent); background: var(--panel-2); border-radius: 0 8px 8px 0; color: var(--muted); }
+.cu-bubble blockquote p { margin: 0; }
+.cu-bubble a { color: var(--accent); }
+.cu-bubble hr { border: 0; border-top: 1px solid var(--border); margin: 10px 0; }
+.cu-bubble table { border-collapse: collapse; margin: 6px 0 10px; font-size: 13px; display: block; overflow-x: auto; }
+.cu-bubble th, .cu-bubble td { border: 1px solid var(--border); padding: 5px 9px; text-align: left; }
+.cu-bubble th { background: var(--panel-2); font-weight: 800; }
+.cu-bubble img { max-width: 100%; border-radius: 8px; }
 .cu-partial .cu-bubble { opacity: 0.85; border-style: dashed; }
 .cu-meta { font-size: 11px; color: var(--muted); margin-top: 4px; }
 .cu-status {
@@ -1085,7 +1171,7 @@ body[data-theme-id="glass"] .modal-sticky-head {
 .bc-result-icon.spin .hae-icon-svg { animation: iconSpin 0.9s linear infinite; }
 @keyframes iconSpin { to { transform: rotate(360deg); } }
 .modal-x [data-icon] .hae-icon-svg { width: 16px; height: 16px; }
-/* Keterbacaan ikon with icons untuk SEMUA 25 tema (terpetakan lewat data-icon-style) */
+/* Keterbacaan ikon with icons untuk SEMUA 28 tema (terpetakan lewat data-icon-style) */
 body[data-icon-style="clean"] .hae-icon-svg { color: var(--icon-color, var(--text)); }
 body[data-icon-style="clean"] .icon-btn .hae-icon-svg,
 body[data-icon-style="clean"] .search-icon .hae-icon-svg,
@@ -1234,6 +1320,11 @@ body[data-theme-id="neo"] .btn-accent .ui-ico { color: #1d1d1f; }
 .acc-quota-fill { height: 100%; background: var(--green); border-radius: 2px; }
 .acc-quota-fill.warn { background: var(--amber); }
 .acc-quota-fill.crit { background: var(--red); }
+.quota-extra {
+  font-size: 10px; color: var(--muted); margin-top: 2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  line-height: 1.3;
+}
 /* A3: tombol Best Quota di sidebar. */
 .best-quota-btn { margin: 0 12px 6px; justify-content: center; }
 .drag-grip {
@@ -1273,17 +1364,44 @@ body[data-theme-id="neo"] .btn-accent .ui-ico { color: #1d1d1f; }
 .prov-tile .dot.work { background: var(--accent); animation: dotPulse 1s ease-in-out infinite; }
 
 .account-name-row { display: flex; align-items: center; min-width: 0; }
-.account-name-row .account-name { flex: 0 1 auto; }
+/* v0.4.4 (bug 13 Des 06:14 WIB: nama akun hilang, cuma "WEB"): nama harus
+   selalu dapat ruang — flex 1 1 auto + min-width 48px supaya tidak pernah
+   terjepit 0px oleh tombol kuota; tag WEB/API tidak boleh ikut menyusut. */
+.account-name-row .account-name { flex: 1 1 auto; min-width: 48px; }
+.account-name-row .kind-tag { flex: 0 0 auto; }
 .account-sub {
   font-size: 11px; color: var(--muted); margin-top: 2px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  line-height: 1.35;
+}
+/* v0.4.4: status "Bekerja" harus SELALU kelihatan tanpa hover (laporan
+   Hafiz 13 Des 05:44 WIB). Dulu teks terpotong ellipsis karena tombol
+   kuota makan lebar baris, dan baru utuh saat hover menyembunyikan tombol
+   kuota. Saat bekerja: sub-line jadi aksen + tebal, jadi teks
+   "Muse · sedang bekerja…" tampil penuh tanpa hover.
+   BUG 13 Des 07:56 WIB (screenshot Hafiz): sub sempat dibolehkan 2 baris
+   — sub membungkus ("Muse · sedang" / "bekerja…") dan baris keduanya
+   menabrak baris "Token tambahan 0%..." di bawahnya, dan di akun API
+   (model panjang) lebih parah. Perbaikan: sub SELALU 1 baris +
+   ellipsis di semua status; "Bekerja" tetap kelihatan lewat warna aksen +
+   tebal + dot berdenyut, bukan lewat bungkus baris. Tinggi baris jadi
+   tetap saat status berubah working <-> idle. */
+.account-item.is-working .account-sub {
+  color: var(--accent); font-weight: 700;
 }
 
 /* Kuota hero 3 keadaan */
+/* v0.4.4 (bug 13 Des 06:14 WIB): tombol kuota TIDAK BOLEH memakan baris.
+   Tanpa batas, sub "halaman slot belum terbaca — ..." membuat tombol
+   309px dan nama akun jadi 0px. Batas 92px + ellipsis di hero/sub. */
 .account-quota {
   margin-left: auto; text-align: right; flex: 0 0 auto;
+  max-width: 92px; min-width: 0;
   background: none; border: none; color: inherit; padding: 2px 4px;
   border-radius: 6px; cursor: pointer;
+}
+.account-quota .quota-hero, .account-quota .quota-sub {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .account-quota:hover { background: var(--hover-strong); }
 .quota-hero {
@@ -1294,7 +1412,7 @@ body[data-theme-id="neo"] .btn-accent .ui-ico { color: #1d1d1f; }
 .quota-hero.stale { opacity: 0.55; }
 .quota-hero.status-only { font-family: inherit; font-size: 11.5px; font-weight: 800; }
 .quota-sub { font-size: 10px; color: var(--muted); margin-top: 1px; white-space: nowrap; }
-.account-item:hover .account-quota { display: none; }
+.account-item:hover .account-quota { visibility: hidden; }
 
 /* Popover detail kuota */
 .quota-popover {
@@ -1331,12 +1449,17 @@ body[data-theme-id="neo"] .btn-accent .ui-ico { color: #1d1d1f; }
 .prov-card { flex-direction: row; align-items: flex-start; gap: 10px; padding: 11px; }
 .prov-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), var(--hard-shadow-sm); }
 .prov-card small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 3px; line-height: 1.35; }
-.prov-mono {
+/* v0.4.4: kartu provider di dialog Tambah Akun pakai logo resmi HD
+   (bukan monogram hitam "Mu/Cl/Ge"). Logo dari TL.PROVIDER_LOGOS. */
+.prov-logo {
   width: 32px; height: 32px; flex: 0 0 32px; border-radius: var(--radius-sm);
-  background: var(--text); color: var(--bg); border: 2px solid var(--ink);
+  background: var(--panel); border: 2px solid var(--ink);
   display: grid; place-items: center;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 900; font-size: 12px;
 }
+.prov-logo svg { width: 24px; height: 24px; display: block; }
+/* Foto default akun = logo provider (bukan huruf monogram polos). */
+.avatar.has-logo { background: var(--panel-2); }
+.avatar.has-logo svg { width: 68%; height: 68%; display: block; }
 
 .preset-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 7px; }
 .preset-chip {
@@ -1682,6 +1805,23 @@ body[data-motion-level="ultra"] .pixel-companion-dock .pc-svg { animation-durati
 .mon-status.st-idle { background: var(--panel); color: var(--muted); }
 .mon-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 
+/* Monitor token ala referensi (v0.4.4, 13 Des 06:18 WIB): ringkasan +
+   rata-rata, tombol "Cek token semua", bar Gratis + Tambahan per akun. */
+.mon-token-summary {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 12px; background: var(--panel); border: var(--bw) solid var(--border);
+  border-radius: var(--radius-sm); margin-bottom: 2px;
+}
+.mon-token-summary-text { flex: 1; min-width: 200px; font-size: 13px; font-weight: 700; }
+.mon-token-line { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+.mon-token-bars { margin-top: 7px; display: flex; flex-direction: column; gap: 5px; }
+.mon-bar-row { display: flex; align-items: center; gap: 8px; }
+.mon-bar-row .dq-track { flex: 1; min-width: 0; }
+.mon-bar-label { font-size: 11px; font-weight: 800; width: 62px; flex: none; }
+.mon-bar-val { font-size: 11px; font-weight: 800; width: 38px; text-align: right; flex: none; }
+.mon-token-extra { font-size: 11px; color: var(--muted); }
+.mon-token-note { font-size: 11.5px; color: var(--muted); margin-top: 5px; }
+
 /* Auto Approve Berkategori */
 .approve-grid {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px;
@@ -1862,7 +2002,11 @@ body[data-motion-level="ultra"] .pixel-companion-dock .pc-svg { animation-durati
   border: 1px solid var(--border); display: flex; flex-direction: column; gap: 5px;
 }
 .pq-pool-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.pq-bar-row { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+.pq-bar-row { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--muted); }
+.pq-extra-row .mono, .dq-extra-row .mono { text-align: right; }
+.pq-ov-web { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; padding: 6px 8px; border: 1px dashed var(--border); border-radius: 8px; }
+.pq-ov-web-row { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); }
+.pq-ov-web-row .mono { text-align: right; color: var(--text); }
 .pq-pool-sub { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
 .pq-foot { display: flex; gap: 8px; }
 .pq-foot .btn { flex: 1; }
@@ -1892,17 +2036,17 @@ body[data-motion-level="ultra"] .pixel-companion-dock .pc-svg { animation-durati
   border: 1px dashed var(--border); font-size: 11.5px; color: var(--text); line-height: 1.45;
 }
 
-/* Pixel Companion "Musi" v0.4.3 — adaptasi Obsidian Prism (GPL-3.0).
-   Tata-bahasa Prism: grid 16x10, PX=3 (48x30 px), pupil vertikal 1x2,
-   shade, tanpa outline, TICK 100ms, doze 400ms. Sprite 9 provider
-   digambar ulang dalam tata-bahasa ini (pixel-companion.js).
-   Dock berpatroli kiri-kanan (CSS pcPatrol), kaki melangkah 2 frame
-   (.step-b), lompat (.jumping) & hati (.show-heart). Kepiting mini
-   (.mini-crab) patroli lebih cepat + sesekali dash.
+/* Pixel Companion v0.4.4 — data pixel & perilaku Obsidian Prism (GPL-3.0).
+   Spesies tetap: clawd (16x10), cat (16x11), dragon (18x11), whale (20x10)
+   pada PX=3. (Kepiting mini DIHAPUS 13 Des 07:38 WIB atas perintah Hafiz —
+   masuk list, diputuskan lagi nanti.)
+   Dock berpatroli kiri-kanan (CSS pcPatrol) tepat di atas chat bar
+   (bottom: 100%), langkah/ekor 2 frame (.step-b), lompat (.jumping) & hati
+   (.show-heart).
    Ringan: animasi CSS + 1 interval 100ms; pause saat hidden
    (body.pc-paused), hormati prefers-reduced-motion + motionLevel off. */
 .pixel-companion-dock {
-  position: absolute; left: 12px; top: -30px; z-index: 12;
+  position: absolute; left: 12px; bottom: 100%; z-index: 12;
   display: inline-flex; align-items: flex-end; gap: 7px;
   pointer-events: auto; user-select: none;
   --pc-flip: 1;
@@ -1920,7 +2064,7 @@ body[data-motion-level="ultra"] .pixel-companion-dock .pc-svg { animation-durati
 }
 #pixel-playground .pixel-companion-dock { pointer-events: auto; }
 .pixel-companion-dock.free {
-  position: fixed; animation: none; z-index: 301;
+  position: fixed; bottom: auto; animation: none; z-index: 301;
 }
 .pixel-companion-dock.held { cursor: grabbing; }
 .pixel-companion-dock.held .pixel-sprite { transform: rotate(-6deg) scale(1.08); }
@@ -1928,19 +2072,14 @@ body[data-motion-level="ultra"] .pixel-companion-dock .pc-svg { animation-durati
 .pixel-companion-dock.dozing .pc-svg { animation-duration: 4s; }
 .pixel-companion-dock.grumpy .pixel-sprite { transform: rotate(-8deg); }
 .pixel-companion-dock.landed .pixel-sprite { animation: pcLand 0.18s ease-out; }
-/* Kepiting mini: kecil (36x18), patroli cepat, dash sesekali. */
-.pixel-companion-dock.mini-crab {
-  top: -18px;
-  animation-name: pcPatrolCrab;
-  animation-duration: 12s;
-}
-.pixel-companion-dock.mini-crab .pc-svg { animation-duration: 0.9s; }
-.pixel-companion-dock.mini-crab.dashing { animation-duration: 5s; }
 .pixel-companion-dock.facing-left { --pc-flip: -1; }
 .pixel-sprite { display: block; flex: 0 0 auto; }
 .pixel-companion-dock .pc-svg {
   display: block; image-rendering: pixelated;
   animation: pcBob 2.4s ease-in-out infinite;
+  /* v0.4.4: bayangan halus supaya sprite terang (naga #d7dfef) tetap
+     kelihatan di tema terang maupun gelap — bukan hitam pekat. */
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
 }
 .pixel-companion-dock.working .pc-svg { animation-duration: 0.6s; }
 .pixel-companion-dock .pc-legs-b { display: none; }
@@ -1960,10 +2099,6 @@ body[data-motion-level="ultra"] .pixel-companion-dock .pc-svg { animation-durati
 @keyframes pcPatrol {
   from { left: 12px; }
   to { left: max(12px, calc(100% - 140px)); }
-}
-@keyframes pcPatrolCrab {
-  from { left: 12px; }
-  to { left: max(12px, calc(100% - 48px)); }
 }
 @keyframes pcLand {
   0% { transform: scale(1, 1); }
@@ -2044,8 +2179,30 @@ body.has-live-wp #bg-layer {
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: var(--wp-fit, cover);
+  object-position: var(--wp-pos, center);
+  filter: var(--wp-filter, none);
+  transform: scale(var(--wp-scale, 1));
+  transform-origin: center center;
   z-index: 0;
+}
+@keyframes wpKenBurns {
+  0%   { transform: scale(1) translate3d(0%, 0%, 0); }
+  50%  { transform: scale(1.12) translate3d(-2%, -1.5%, 0); }
+  100% { transform: scale(1.05) translate3d(1.5%, 1%, 0); }
+}
+#live-wp-img.wp-ken-burns {
+  animation: wpKenBurns 26s ease-in-out infinite alternate;
+  will-change: transform;
+}
+body.wp-anim-paused #live-wp-img.wp-ken-burns {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  #live-wp-img.wp-ken-burns {
+    animation: none !important;
+    transform: scale(var(--wp-scale, 1)) !important;
+  }
 }
 #bg-canvas {
   position: absolute;
@@ -2061,10 +2218,10 @@ body.has-live-wp #bg-layer {
   z-index: 2;
   background: var(--bg);
   opacity: 0;
-  transition: opacity 0.25s ease, background-color 0.25s ease;
+  transition: background-color 0.25s ease;
 }
 body.has-live-wp #bg-veil {
-  opacity: var(--veil-opacity, 0.84);
+  opacity: var(--wp-veil-opacity, var(--veil-opacity, 0.84));
 }
 body.bg-fx-ready:not(.has-live-wp) #bg-veil {
   opacity: calc(var(--veil-opacity, 0.84) * 0.45);
@@ -2526,6 +2683,70 @@ body[data-theme-id="corona"][data-theme="light"] {
   --hover: rgba(194, 65, 12, 0.08); --hover-strong: rgba(194, 65, 12, 0.16);
   --topbar-bg: rgba(255, 243, 230, 0.90); --toast-bg: #ffffff; --dot-border: #ffffff;
   --scroll-thumb: rgba(194, 65, 12, 0.35); --bubble-me: #c2410c;
+  --ok-bg: #dcf5e8; --ok-text: #166534; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* ---------- SIMPEL (3 tema: permintaan Hafiz 13 Des 2026 — standar ala Orca / OpenCode) ---------- */
+/* 20. Orca Terang (Grok Day) */
+body[data-theme-id="orca-light"][data-theme="dark"] {
+  --bg: #0e0e0e; --panel: rgba(22, 22, 22, 0.92); --panel-2: rgba(26, 26, 26, 0.94);
+  --border: rgba(225, 225, 225, 0.16); --ink: rgba(225, 225, 225, 0.28);
+  --text: #e1e1e1; --muted: #a8a8a8; --accent: #7aa2f7; --accent-2: #e0af68; --accent-3: #e0af68;
+  --on-accent: #0e0e0e; --green: #34d399; --sidebar-bg: rgba(14, 14, 14, 0.94);
+  --hover: rgba(122, 162, 247, 0.10); --hover-strong: rgba(122, 162, 247, 0.20);
+  --topbar-bg: rgba(14, 14, 14, 0.92); --toast-bg: #1a1a1a; --dot-border: #0e0e0e;
+  --scroll-thumb: rgba(122, 162, 247, 0.40); --bubble-me: #7aa2f7;
+}
+body[data-theme-id="orca-light"][data-theme="light"] {
+  --bg: #f5f5f5; --panel: rgba(238, 238, 238, 0.92); --panel-2: rgba(240, 240, 240, 0.94);
+  --border: rgba(38, 38, 38, 0.16); --ink: rgba(38, 38, 38, 0.28);
+  --text: #262626; --muted: #5a5a5a; --accent: #2f64d2; --accent-2: #7aa2f7; --accent-3: #7aa2f7;
+  --on-accent: #ffffff; --green: #047857; --sidebar-bg: rgba(238, 238, 238, 0.94);
+  --hover: rgba(47, 100, 210, 0.08); --hover-strong: rgba(47, 100, 210, 0.16);
+  --topbar-bg: rgba(238, 238, 238, 0.92); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(47, 100, 210, 0.35); --bubble-me: #2f64d2;
+  --ok-bg: #dcf5e8; --ok-text: #166534; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* 21. Orca Gelap (Orca Midnight / OLED) */
+body[data-theme-id="orca-dark"][data-theme="dark"] {
+  --bg: #000000; --panel: rgba(22, 22, 22, 0.92); --panel-2: rgba(26, 26, 26, 0.94);
+  --border: rgba(225, 225, 225, 0.16); --ink: rgba(225, 225, 225, 0.28);
+  --text: #e1e1e1; --muted: #a8a8a8; --accent: #7aa2f7; --accent-2: #6b7f9e; --accent-3: #6b7f9e;
+  --on-accent: #000000; --green: #34d399; --sidebar-bg: rgba(0, 0, 0, 0.94);
+  --hover: rgba(122, 162, 247, 0.10); --hover-strong: rgba(122, 162, 247, 0.20);
+  --topbar-bg: rgba(0, 0, 0, 0.92); --toast-bg: #1a1a1a; --dot-border: #000000;
+  --scroll-thumb: rgba(122, 162, 247, 0.40); --bubble-me: #7aa2f7;
+}
+body[data-theme-id="orca-dark"][data-theme="light"] {
+  --bg: #f5f5f5; --panel: rgba(255, 255, 255, 0.92); --panel-2: rgba(240, 240, 240, 0.94);
+  --border: rgba(38, 38, 38, 0.16); --ink: rgba(38, 38, 38, 0.28);
+  --text: #262626; --muted: #5a5a5a; --accent: #2f64d2; --accent-2: #5b8def; --accent-3: #5b8def;
+  --on-accent: #ffffff; --green: #047857; --sidebar-bg: rgba(240, 240, 240, 0.94);
+  --hover: rgba(47, 100, 210, 0.08); --hover-strong: rgba(47, 100, 210, 0.16);
+  --topbar-bg: rgba(240, 240, 240, 0.92); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(47, 100, 210, 0.35); --bubble-me: #2f64d2;
+  --ok-bg: #dcf5e8; --ok-text: #166534; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
+}
+
+/* 22. OpenCode (design system resmi opencode.ai) */
+body[data-theme-id="opencode"][data-theme="dark"] {
+  --bg: #201d1d; --panel: rgba(48, 44, 44, 0.92); --panel-2: rgba(58, 53, 53, 0.94);
+  --border: rgba(100, 98, 98, 0.55); --ink: rgba(253, 252, 252, 0.30);
+  --text: #fdfcfc; --muted: #9a9898; --accent: #4da3ff; --accent-2: #ff9f0a; --accent-3: #ff9f0a;
+  --on-accent: #201d1d; --green: #30d158; --sidebar-bg: rgba(32, 29, 29, 0.94);
+  --hover: rgba(77, 163, 255, 0.10); --hover-strong: rgba(77, 163, 255, 0.20);
+  --topbar-bg: rgba(32, 29, 29, 0.92); --toast-bg: #302c2c; --dot-border: #201d1d;
+  --scroll-thumb: rgba(77, 163, 255, 0.40); --bubble-me: #4da3ff;
+}
+body[data-theme-id="opencode"][data-theme="light"] {
+  --bg: #fdfcfc; --panel: rgba(241, 238, 238, 0.92); --panel-2: rgba(255, 255, 255, 0.94);
+  --border: rgba(100, 98, 98, 0.45); --ink: rgba(32, 29, 29, 0.30);
+  --text: #201d1d; --muted: #6b6868; --accent: #0056b3; --accent-2: #b45309; --accent-3: #b45309;
+  --on-accent: #ffffff; --green: #15803d; --sidebar-bg: rgba(241, 238, 238, 0.94);
+  --hover: rgba(0, 86, 179, 0.08); --hover-strong: rgba(0, 86, 179, 0.16);
+  --topbar-bg: rgba(241, 238, 238, 0.92); --toast-bg: #ffffff; --dot-border: #ffffff;
+  --scroll-thumb: rgba(0, 86, 179, 0.35); --bubble-me: #0056b3;
   --ok-bg: #dcf5e8; --ok-text: #166534; --fail-bg: #fde3e3; --fail-text: #991b1b; --wait-bg: #fdf0d0; --wait-text: #92400e;
 }
 
@@ -3022,6 +3243,11 @@ body[data-theme="dark"] .plogo[data-provider="kimi"] svg {
   width: 100%;
   accent-color: var(--accent);
 }
+.studio-wp-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 .studio-wp-row {
   display: flex;
   align-items: center;
@@ -3049,6 +3275,172 @@ body[data-theme="dark"] .plogo[data-provider="kimi"] svg {
   gap: 6px;
   flex-wrap: wrap;
 }
+.wp-theme-override-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text);
+}
+.wp-controls-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+.wp-quick-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.wp-ctrl-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.wp-check-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}
+.wp-check-inline input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+.wp-scope-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.wp-slider-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 640px) {
+  .wp-slider-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.wp-library-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+.wp-library-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+.wp-library-hint {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.wp-library-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+.wp-lib-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.wp-lib-item.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+}
+.wp-lib-thumb {
+  position: relative;
+  width: 48px;
+  height: 32px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.wp-lib-thumb img,
+.wp-lib-thumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.wp-lib-kind {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  padding: 2px 3px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  letter-spacing: 0.02em;
+}
+.wp-lib-meta {
+  min-width: 0;
+  flex: 1;
+}
+.wp-lib-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wp-lib-sub {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wp-lib-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
 .studio-inline-bar {
   display: flex;
   align-items: center;
@@ -3061,7 +3453,7 @@ body[data-theme="dark"] .plogo[data-provider="kimi"] svg {
    --muted tiap tema terlalu pucat di mode terang (pastel 3.54, sakura 3.29,
    glass link 3.04 — di bawah WCAG 4.5:1 untuk teks kecil). Selektor ini
    spesifikasinya setara blok tema tapi diletakkan sesudahnya, jadi menang
-   untuk ke-25 tema sekaligus. color-mix dihitung dari --text/--bg tema
+   untuk ke-28 tema sekaligus. color-mix dihitung dari --text/--bg tema
    aktif: muted campuran 76% (terendah 5.07:1), link 45% (terendah 4.91:1),
    dihitung di node dari palet theme-logic.js. Mode gelap tidak disentuh
    (sudah lolos 6.0–7.6:1). */

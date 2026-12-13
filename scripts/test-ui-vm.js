@@ -157,16 +157,16 @@ async function main() {
     check('index.html: #cu-quota-btn di dalam #cu-bottom-logo-bar', iBar !== -1 && iQuota > iBar, `iBar=${iBar} iQuota=${iQuota}`);
     check('index.html: #api-bottom-logo-bar ada (slot API ikut disiapkan)', iApiBar !== -1, `iApiBar=${iApiBar}`);
 
-    // 5) Bar abu-abu kosong di atas profile card (v0.4.3): baris akun yang
-    //    terpotong tepi bawah .account-list harus di-fade, bukan berakhir
-    //    di garis keras — mask-image gradien di 36px terbawah list.
+    // 5) Bar abu-abu kosong di atas profile card (v0.4.4, perintah Hafiz
+    //    13 Des 05:47 WIB: "hapus aja"): mask fade 36px v0.4.3 DIHAPUS
+    //    bersama bar-nya — sidebar tidak boleh menampilkan fade/bar
+    //    abu-abu kosong di tepi bawah .account-list lagi.
     const listFade = await view.webContents.executeJavaScript(`(() => {
       const list = document.getElementById('probe-list');
       const cs = getComputedStyle(list);
       return { mask: cs.maskImage || cs.webkitMaskImage || '' };
     })()`, true);
-    check('account-list punya fade bawah (mask-image gradien)', /linear-gradient/.test(listFade.mask), JSON.stringify(listFade));
-    check('fade bawah panjang-tetap ~36px (tidak tergantung tinggi jendela)', /36px/.test(listFade.mask), JSON.stringify(listFade));
+    check('account-list TIDAK punya fade bawah lagi (mask-image none)', listFade.mask === 'none' || listFade.mask === '', JSON.stringify(listFade));
 
     try { view.webContents.destroy(); } catch (_) {}
     console.log(`\nSemua ${passed} tes integrasi UI VM lolos.`);

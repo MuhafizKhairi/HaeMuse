@@ -23,8 +23,15 @@ const capturedStates = []; // payload 'state' yang di-push ke renderer
 
 // Nilai kuota mock — diubah di tengah tes untuk meniru pemakaian/reset.
 let mockPct = 86;
+// Cache intercept basi (tes 6): window.__haeQuotaDetail yang belum diperbarui
+// slot — angka LAMA yang tidak boleh dipakai refresh fresh.
+let stalePct = null;
 const mockUsageJson = () => JSON.stringify({
-  subscription: { usage: { percentUsed: mockPct, resetAt: '2026-12-14T00:00:00Z' } },
+  subscription: {
+    usage: { percentUsed: mockPct, resetAt: '2026-12-14T00:00:00Z' },
+    topupBalance: 50000000,
+    topupTotal: 50000000,
+  },
 });
 const mockUsageText = () => `Paket gratis\n${mockPct}% digunakan\nBatas mingguan diatur ulang pada 14 Des`;
 
@@ -40,6 +47,16 @@ const fakeWC = {
   // sisanya null (komposer tidak ketemu -> slot web gagal cepat).
   executeJavaScript: async (script) => {
     const s = String(script || '');
+    // Cache intercept in-page (window.__haeQuotaDetail, detail ternormalisasi).
+    if (s.includes('__haeQuotaDetail')) {
+      if (stalePct === null) return null;
+      return { planLabel: 'Paket gratis', planUsedPercent: stalePct, weeklyPct: stalePct, planSubtext: 'Batas mingguan diatur ulang pada 14 Des', fetchedAt: Date.now() };
+    }
+    // Scan dokumen tertanam (__NEXT_DATA__ / __next_f): kembalikan payload
+    // mentah subscription.usage dengan mockPct TERBARU (server).
+    if (s.includes('percentUsed|percent_used')) {
+      return { subscription: { usage: { percentUsed: mockPct, resetAt: '2026-12-14T00:00:00Z' }, topupBalance: 50000000, topupTotal: 50000000 } };
+    }
     if (s.includes('application/json')) {
       return { ok: true, url: 'https://muse.ai/api/subscription/usage', text: mockUsageJson() };
     }
@@ -143,6 +160,9 @@ async function main() {
     st ? JSON.stringify(st.accounts.map((a) => [a.name, a.quota && a.quota.pct])) : 'tidak ada state');
   check('intercept usage 86%: reset 14 Des ikut terbaca', !!st && st.accounts.every((a) => (a.quota && a.quota.resetText || '').includes('14 Des')),
     st ? JSON.stringify(st.accounts.map((a) => a.quota && a.quota.resetText)) : '-');
+  check('intercept usage 86%: token tambahan 50 M ikut terbaca di state',
+    !!st && st.accounts.every((a) => (a.quota && a.quota.additionalTokensText || '') === 'Token tambahan 0% (sisa 50 M token)'),
+    st ? JSON.stringify(st.accounts.map((a) => a.quota && a.quota.additionalTokensText)) : '-');
 
   // 2) Traffic chat/completion BUKAN usage -> tidak ada push baru.
   const statesBefore = capturedStates.length;
@@ -196,6 +216,24 @@ async function main() {
   st = lastState();
   check('refresh manual baca ulang Usage: 10% -> 55%', !!rr && rr.pct === 55 && quotaOf(st, ceoId) === 55,
     `refreshQuota=${JSON.stringify(rr)} state=${st ? quotaOf(st, ceoId) : '-'}`);
+
+  // 6) Fresh mode (v0.4.4, bug Hafiz 13 Des 07:54 WIB "dashboard masih
+  //    perlu refresh"): cache intercept basi (86%) TIDAK BOLEH dipakai
+  //    refresh otomatis — angka harus dibaca ulang dari server (70%).
+  //    Buka dashboard (view:set) memicu refresh fresh semua akun web.
+  //    Sebelum perbaikan, refresh non-force menerima cache <30 menit dan
+  //    dashboard beku di angka lama sampai tombol Segarkan ditekan.
+  stalePct = 86;
+  mockPct = 70;
+  await handlers['view:set']({}, { mode: 'dashboard' });
+  await sleep(2500);
+  st = lastState();
+  check('fresh: buka dashboard baca ulang dari server (Axiom 10% -> 70%, bukan cache basi 86%)', !!st && quotaOf(st, axiomId) === 70,
+    st ? JSON.stringify(st.accounts.map((a) => [a.name, a.quota && a.quota.pct])) : '-');
+  check('fresh: akun Claude juga ikut 70% dari server', !!st && quotaOf(st, claudeId) === 70,
+    st ? JSON.stringify(st.accounts.map((a) => [a.name, a.quota && a.quota.pct])) : '-');
+  check('fresh: akun yang baru di-refresh manual (<60 dtk) tetap 55% (throttle 60 dtk dihormati)', !!st && quotaOf(st, ceoId) === 55,
+    st ? JSON.stringify(st.accounts.map((a) => [a.name, a.quota && a.quota.pct])) : '-');
 
   console.log(`\nHASIL: ${passed} lolos, ${failed} gagal`);
   process.exit(failed ? 1 : 0);

@@ -151,7 +151,7 @@ async function main() {
     let { cdp, evl } = await connectCdp(pageErrors);
     await evl(`(async () => { for (let i = 0; i < 50; i++) { if (window.hae && document.getElementById('cu-input')) return true; await new Promise((r) => setTimeout(r, 200)); } return false; })()`);
     check('A1 boot: window.hae + Chat Utama tampil tanpa exception', pageErrors.length === 0, pageErrors.join(' | '));
-    check('A2 versi state 0.4.3', await evl(`(async () => { const st = await window.hae.getState(); return st.version === '0.4.3'; })()`));
+    check('A2 versi state 0.4.6', await evl(`(async () => { const st = await window.hae.getState(); return st.version === '0.4.6'; })()`));
 
     // ---- B. Tambah 2 akun API ----
     ids = await evl(`(async () => {
@@ -355,11 +355,11 @@ async function main() {
     const strip = await evl(`(() => { const s = document.getElementById('cu-logo-strip'); const items = s ? s.querySelectorAll('.plogo-btn, button, .plogo-item, [data-provider]').length : 0; if (s) { s.scrollLeft = 60; } return { items, scrolled: s ? s.scrollLeft : -1 }; })()`);
     check('O1 strip logo 8 item resmi + bisa digeser', strip.items === 8, JSON.stringify(strip));
 
-    // ---- P/Q/R. Settings: tema 25, persist, ON/OFF, studio, ambient/edge ----
+    // ---- P/Q/R. Settings: tema 28, persist, ON/OFF, studio, ambient/edge ----
     await evl(`document.getElementById('btn-settings').click()`);
     await sleep(800);
     const themeCount = await evl(`document.querySelectorAll('#theme-grid .theme-card[data-theme-id]').length`);
-    check('P1 pemilih tema: 25 kartu', themeCount === 25, 'cards=' + themeCount);
+    check('P1 pemilih tema: 28 kartu', themeCount === 28, 'cards=' + themeCount);
     await evl(`(() => { const c = document.querySelector('#theme-grid .theme-card[data-theme-id="sakura"]'); if (c) c.click(); return true; })()`);
     await sleep(800);
     const themeApplied = await evl(`(() => ({ themeId: document.body.dataset.themeId || document.documentElement.dataset.themeId || '', status: (document.getElementById('theme-picker-status') || {}).textContent || '' }))()`);
@@ -481,7 +481,7 @@ async function main() {
       const PC = window.HAE_PIXEL_COMPANION;
       if (!PC) return null;
       const before = (PC.getBondSnapshot().codex.feed_donut || {}).n || 0;
-      const dock = document.getElementById('cu-pixel-companion');
+      const dock = document.getElementById('cu-pc-clawd');
       dock.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
       const snap = PC.getBondSnapshot();
       return { before, after: (snap.codex.feed_donut || {}).n || 0, bubble: dock.querySelector('.pixel-bubble').textContent };
